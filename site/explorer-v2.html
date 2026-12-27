@@ -1,0 +1,757 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bitmap Gallery | On-Chain 3D Explorer v2</title>
+  <style>
+    :root {
+      --gold: #f5a623;
+      --gold-bright: #ffd27d;
+      --bg-panel: rgba(14, 11, 8, 0.78);
+      --border-gold: rgba(245, 166, 35, 0.35);
+      --text-main: #f3e9d2;
+      --text-dim: #9e8f75;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #030201; font-family: 'Segoe UI', Roboto, Helvetica, monospace; color: var(--text-main); }
+    #canvas-container { width: 100%; height: 100%; position: absolute; top: 0; left: 0; z-index: 1; }
+
+    /* Glassmorphism UI Panels */
+    .panel {
+      position: absolute;
+      z-index: 10;
+      background: var(--bg-panel);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-gold);
+      border-radius: 6px;
+      padding: 16px 20px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8), inset 0 0 15px rgba(245, 166, 35, 0.05);
+      pointer-events: auto;
+    }
+
+    /* Top Left Header */
+    #top-left { top: 24px; left: 24px; min-width: 280px; border-left: 3px solid var(--gold); }
+    #top-left h1 { font-size: 22px; font-weight: 600; letter-spacing: 1px; color: var(--gold-bright); margin-bottom: 2px; }
+    #top-left .subtitle { font-size: 15px; color: var(--gold); margin-bottom: 12px; font-family: monospace; }
+    .meta-row { display: flex; justify-content: space-between; font-size: 12px; margin: 4px 0; color: var(--text-dim); }
+    .meta-row span:last-child { color: var(--text-main); font-family: monospace; }
+
+    /* Bottom Left Telemetry */
+    #bottom-left { bottom: 24px; left: 24px; width: 280px; }
+    .panel-title { font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--gold); margin-bottom: 10px; border-bottom: 1px solid rgba(245,166,35,0.2); padding-bottom: 6px; }
+
+    /* Bottom Right Inspector */
+    #bottom-right { bottom: 24px; right: 24px; width: 310px; transition: opacity 0.3s, transform 0.3s; }
+    .tx-hash { font-family: monospace; font-size: 11px; color: var(--gold-bright); word-break: break-all; margin: 6px 0; background: rgba(245,166,35,0.08); padding: 6px; border-radius: 4px; }
+    .btn-action {
+      margin-top: 10px; width: 100%; padding: 8px 12px;
+      background: linear-gradient(135deg, rgba(245,166,35,0.25), rgba(212,115,10,0.4));
+      border: 1px solid var(--gold); color: var(--gold-bright);
+      font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+      cursor: pointer; border-radius: 4px; transition: all 0.2s;
+    }
+    .btn-action:hover { background: var(--gold); color: #000; box-shadow: 0 0 15px var(--gold); }
+
+    /* Bottom Center Navigation */
+    #bottom-center {
+      bottom: 24px; left: 50%; transform: translateX(-50%);
+      display: flex; flex-direction: column; gap: 10px; width: 520px; max-width: 90vw;
+    }
+    .nav-controls { display: flex; gap: 8px; align-items: center; }
+    .nav-controls input {
+      flex: 1; background: rgba(0,0,0,0.5); border: 1px solid var(--border-gold);
+      color: var(--gold-bright); padding: 8px 12px; border-radius: 4px; font-family: monospace; font-size: 13px; outline: none;
+    }
+    .nav-controls input:focus { border-color: var(--gold-bright); box-shadow: 0 0 8px rgba(245,166,35,0.3); }
+    .nav-btn {
+      background: rgba(245,166,35,0.12); border: 1px solid var(--border-gold);
+      color: var(--text-main); padding: 8px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; transition: 0.2s;
+    }
+    .nav-btn:hover, .nav-btn.active { background: var(--gold); color: #000; font-weight: 600; }
+
+    /* Floating 3D Labels */
+    .block-label {
+      position: absolute; z-index: 5; pointer-events: none;
+      font-family: monospace; font-size: 14px; color: var(--gold-bright);
+      text-shadow: 0 0 10px rgba(245,166,35,0.8), 0 2px 4px #000;
+      transform: translate(-50%, -100%);
+      transition: opacity 0.2s;
+    }
+    .block-label .sub { font-size: 10px; color: var(--text-dim); display: block; text-align: center; }
+
+    #status-badge {
+      position: absolute; top: 24px; right: 24px; z-index: 10;
+      font-size: 11px; font-family: monospace; padding: 6px 12px;
+      border-radius: 20px; background: rgba(20, 15, 10, 0.8);
+      border: 1px solid var(--border-gold); color: var(--gold-bright);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #2ecc71; box-shadow: 0 0 8px #2ecc71; }
+    .dot.loading { background: #f39c12; box-shadow: 0 0 8px #f39c12; animation: pulse 1s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    #hint {
+      position: absolute; top: 70px; right: 24px; z-index: 10;
+      font-size: 11px; color: var(--text-dim); text-align: right; pointer-events: none;
+    }
+    #canvas-container canvas { touch-action: none; }
+    .nav-btn, .btn-action { touch-action: manipulation; }
+    @media (max-width: 1100px) {
+      #top-left { min-width: 0; padding: 10px 12px; }
+      #top-left h1 { font-size: 17px; }
+      #bottom-left { display: none; }
+      #bottom-right { width: 250px; bottom: 150px; padding: 10px 12px; }
+      #bottom-center { width: 96vw; bottom: 10px; padding: 10px; }
+      .nav-btn { padding: 10px 10px; }
+    }
+    @media (max-width: 700px) { #bottom-right { left: 8px; right: 8px; width: auto; bottom: 170px; } }
+  </style>
+</head>
+<body>
+
+  <div id="canvas-container"></div>
+
+  <!-- Floating Labels Container -->
+  <div id="labels-container"></div>
+  <div id="micro-note" class="panel" style="display:none; top:110px; right:24px; max-width:340px; font-size:12px; color:var(--gold-bright);"></div>
+
+  <div id="status-badge">
+    <div class="dot" id="status-dot"></div>
+    <span id="status-text">MEMPOOL.SPACE API: READY</span>
+  </div>
+  <div id="hint">
+    Klepni / klikni na parcelu pro vysunutí 3D šuplíku<br>
+    Dvojklik nebo tlačítko = anatomie transakce (vizualizace)
+  </div>
+
+  <!-- Top Left -->
+  <div class="panel" id="top-left">
+    <h1 id="ui-block-title">BLOCK #767,779</h1>
+    <div class="subtitle" id="ui-bitmap-name">767779.bitmap</div>
+    <div class="meta-row"><span>Transactions:</span><span id="ui-tx-count">…</span></div>
+    <div class="meta-row"><span>Size:</span><span id="ui-size">…</span></div>
+    <div class="meta-row"><span>Total Fees:</span><span id="ui-fees">…</span></div>
+    <div class="meta-row"><span>Mined:</span><span id="ui-date">…</span></div>
+  </div>
+
+  <!-- Bottom Left Telemetry -->
+  <div class="panel" id="bottom-left">
+    <div class="panel-title">District Telemetry</div>
+    <div class="meta-row"><span>ADDRESS:</span><span id="tel-addr">767779.bitmap</span></div>
+    <div class="meta-row"><span>MERKLE ROOT:</span><span id="tel-merkle">…</span></div>
+    <div class="meta-row"><span>DIFFICULTY:</span><span id="tel-diff">…</span></div>
+    <div class="meta-row"><span>MEDIAN FEE:</span><span id="tel-medfee">…</span></div>
+    <div class="meta-row"><span>VIEW MODE:</span><span id="tel-mode" style="color:var(--gold-bright)">DISTRICT GALLERY</span></div>
+  </div>
+
+  <!-- Bottom Center Navigation -->
+  <div class="panel" id="bottom-center">
+    <div class="nav-controls">
+      <button class="nav-btn" id="btn-prev" title="Předchozí blok">◀ Prev</button>
+      <input type="text" id="input-block" value="767779" placeholder="Číslo bloku (např. 100000, 767779, 840000)...">
+      <button class="nav-btn" id="btn-go">Načíst Blok</button>
+      <button class="nav-btn" id="btn-next" title="Následující blok">Next ▶</button>
+    </div>
+    <div class="nav-controls" style="justify-content: space-between;">
+      <div style="display:flex; gap:6px;">
+        <button class="nav-btn" onclick="loadBlockSequence(100000)">#100,000 (2011)</button>
+        <button class="nav-btn active" onclick="loadBlockSequence(767779)">#767,779 (2022)</button>
+        <button class="nav-btn" onclick="loadBlockSequence(840000)">#840,000 (Halving)</button>
+      </div>
+      <button class="nav-btn" id="btn-reset-cam">Reset Kamery</button>
+    </div>
+  </div>
+
+  <!-- Bottom Right Parcel Inspector -->
+  <div class="panel" id="bottom-right">
+    <div class="panel-title" id="insp-header">Parcel Inspector</div>
+    <div class="meta-row"><span>PARCEL ID:</span><span id="insp-id" style="color:var(--gold-bright)">…</span></div>
+    <div class="meta-row"><span>TYPE:</span><span id="insp-type">…</span></div>
+    <div class="meta-row"><span>VALUE:</span><span id="insp-val">…</span></div>
+    <div class="meta-row"><span>VIRTUAL SIZE:</span><span id="insp-vsize">…</span></div>
+    <div class="meta-row"><span>FEE:</span><span id="insp-fee">…</span></div>
+    <div class="meta-row"><span>FEE RATE:</span><span id="insp-feerate">…</span></div>
+    <div class="tx-hash" id="insp-txid">TXID: …</div>
+    <div class="meta-row" style="font-size:10px"><span id="insp-note">Klepni / klikni na parcelu</span></div>
+    <button class="btn-action" id="btn-micro-zoom">Anatomie transakce (vizualizace)</button>
+  </div>
+
+  <!-- Three.js & Postprocessing via CDN -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+    // --- SCENE & RENDERER SETUP ---
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x030201, 0.012);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 4, 34);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.maxDistance = 90;
+    controls.minDistance = 2;
+
+    // --- POST-PROCESSING (BLOOM) ---
+    const renderScene = new RenderPass(scene, camera);
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.75, 0.4, 0.82);
+    const composer = new EffectComposer(renderer);
+    composer.addPass(renderScene);
+    composer.addPass(bloomPass);
+
+    // --- LIGHTING ---
+    const ambientLight = new THREE.AmbientLight(0xffd27d, 0.6);
+    scene.add(ambientLight);
+
+    const dirLight1 = new THREE.DirectionalLight(0xffaa33, 2.8);
+    dirLight1.position.set(25, 35, 30);
+    scene.add(dirLight1);
+
+    const dirLight2 = new THREE.DirectionalLight(0xc85a17, 1.4);
+    dirLight2.position.set(-25, -20, -15);
+    scene.add(dirLight2);
+
+    const pointLight = new THREE.PointLight(0xffae00, 3, 45);
+    pointLight.position.set(0, 5, 12);
+    scene.add(pointLight);
+
+    // --- PROCEDURAL BUMP TEXTURE FOR WEATHERED GOLD ---
+    function createGoldBumpTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      const imgData = ctx.createImageData(256, 256);
+      for (let i = 0; i < imgData.data.length; i += 4) {
+        const val = 110 + Math.random() * 145;
+        imgData.data[i] = val;
+        imgData.data[i+1] = val;
+        imgData.data[i+2] = val;
+        imgData.data[i+3] = 255;
+      }
+      ctx.putImageData(imgData, 0, 0);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.wrapS = THREE.RepeatWrapping;
+      texture.wrapT = THREE.RepeatWrapping;
+      return texture;
+    }
+    const goldBumpMap = createGoldBumpTexture();
+
+    // --- STARFIELD (GOLDEN SPARKLES) ---
+    function createStarfield() {
+      const starGeo = new THREE.BufferGeometry();
+      const starCount = 2600;
+      const positions = new Float32Array(starCount * 3);
+      const colors = new Float32Array(starCount * 3);
+
+      for (let i = 0; i < starCount; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * 240;
+        positions[i * 3 + 1] = (Math.random() - 0.5) * 160;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 180 - 20;
+
+        const intensity = 0.5 + Math.random() * 0.5;
+        colors[i * 3] = 1.0 * intensity;
+        colors[i * 3 + 1] = (0.65 + Math.random() * 0.3) * intensity;
+        colors[i * 3 + 2] = (0.2 + Math.random() * 0.3) * intensity;
+      }
+
+      starGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      starGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+      const starMat = new THREE.PointsMaterial({
+        size: 0.38,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending
+      });
+
+      const stars = new THREE.Points(starGeo, starMat);
+      scene.add(stars);
+      return stars;
+    }
+    const starSystem = createStarfield();
+
+    // --- DETERMINISTIC HASH GENERATOR & MONDRIAN TREEMAP ---
+    function seededRandom(seed) {
+      let s = seed % 2147483647;
+      if (s <= 0) s += 2147483646;
+      return function() {
+        s = (s * 16807) % 2147483647;
+        return (s - 1) / 2147483646;
+      };
+    }
+
+    // Binary Subdivision Treemap (Mondrian Layout)
+    function generateMondrianLayout(weights, x, y, w, h) {
+      const results = [];
+      function recurse(items, rx, ry, rw, rh) {
+        if (items.length === 0) return;
+        if (items.length === 1) {
+          results.push({ ...items[0], x: rx, y: ry, w: rw, h: rh });
+          return;
+        }
+        const total = items.reduce((acc, it) => acc + it.weight, 0);
+        let half = 0;
+        let splitIndex = 0;
+        for (let i = 0; i < items.length; i++) {
+          half += items[i].weight;
+          if (half >= total / 2) {
+            splitIndex = Math.max(1, i + 1);
+            break;
+          }
+        }
+        if (splitIndex >= items.length) splitIndex = items.length - 1;
+
+        const leftItems = items.slice(0, splitIndex);
+        const rightItems = items.slice(splitIndex);
+        const leftWeight = leftItems.reduce((acc, it) => acc + it.weight, 0);
+        const ratio = total > 0 ? leftWeight / total : 0.5;
+
+        if (rw >= rh) {
+          const lw = rw * ratio;
+          recurse(leftItems, rx, ry, lw, rh);
+          recurse(rightItems, rx + lw, ry, rw - lw, rh);
+        } else {
+          const lh = rh * ratio;
+          recurse(leftItems, rx, ry, rw, lh);
+          recurse(rightItems, rx, ry + lh, rw, rh - lh);
+        }
+      }
+      recurse(weights, x, y, w, h);
+      return results;
+    }
+
+    // --- GLOBAL STATE ---
+    let currentCenterBlock = 767779;
+    const blockGroups = [];
+    const interactiveParcels = [];
+    let selectedParcelMesh = null;
+    let isMicroZoom = false;
+    let microGroup = null;
+    let cameraTargetPos = new THREE.Vector3(0, 4, 34);
+    let controlsTargetPos = new THREE.Vector3(0, 0, 0);
+    let isAnimatingCamera = false;
+
+    const labelsContainer = document.getElementById('labels-container');
+
+
+    // --- REAL ON-CHAIN DATA FROM MEMPOOL.SPACE (v2) ---
+    const API = 'https://mempool.space/api';
+    const NA = 'data nedostupná';
+    const blockCache = new Map();
+    function fmtBtc(sats) { return (sats / 1e8).toFixed(8); }
+
+    async function getJson(url) {
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`HTTP ${r.status} ${url}`);
+      return r.json();
+    }
+
+    // pages = number of 25-tx pages (center block: 4 pages = first 100 real txs)
+    async function fetchBlockData(height, pages) {
+      const key = height + ':' + pages;
+      if (blockCache.has(key)) return blockCache.get(key);
+      const dot = document.getElementById('status-dot');
+      const statusText = document.getElementById('status-text');
+      dot.className = 'dot loading';
+      statusText.textContent = `NAČÍTÁM BLOK #${height}...`;
+      try {
+        const hr = await fetch(`${API}/block-height/${height}`);
+        if (!hr.ok) throw new Error('Block not found');
+        const hash = (await hr.text()).trim();
+        const info = await getJson(`${API}/v1/block/${hash}`).catch(() => getJson(`${API}/block/${hash}`));
+        const maxPages = Math.min(pages, Math.ceil(info.tx_count / 25));
+        const pageReqs = [];
+        for (let p = 0; p < maxPages; p++) pageReqs.push(getJson(`${API}/block/${hash}/txs/${p * 25}`));
+        const raw = (await Promise.all(pageReqs)).flat();
+        const transactions = raw.map((tx, idx) => {
+          const outSats = tx.vout.reduce((acc, o) => acc + (o.value || 0), 0);
+          const vsize = tx.weight ? Math.ceil(tx.weight / 4) : (tx.size || 0);
+          const isCoinbase = idx === 0 || !!(tx.vin[0] && tx.vin[0].is_coinbase);
+          const fee = isCoinbase ? 0 : (typeof tx.fee === 'number' ? tx.fee : null);
+          return {
+            txIndex: idx, txid: tx.txid, isCoinbase, vsize, fee,
+            feeRate: (fee !== null && vsize > 0) ? fee / vsize : null,
+            outSats, vinCount: tx.vin.length, voutCount: tx.vout.length,
+            vouts: tx.vout.map(v => ({ value: v.value || 0, type: v.scriptpubkey_type })),
+            hasWitness: tx.vin.some(v => v.witness && v.witness.length > 0),
+            weight: Math.max(vsize, 60)
+          };
+        });
+        const ex = info.extras || {};
+        const data = {
+          ok: true, height: info.height, id: info.id, tx_count: info.tx_count, size: info.size,
+          timestamp: info.timestamp, difficulty: info.difficulty, merkle_root: info.merkle_root,
+          fees: typeof ex.totalFees === 'number' ? (ex.totalFees / 1e8).toFixed(8) + ' BTC' : NA,
+          medianFee: typeof ex.medianFee === 'number' ? ex.medianFee.toFixed(1) + ' sat/vB' : NA,
+          transactions
+        };
+        dot.className = 'dot';
+        statusText.textContent = `SKUTEČNÁ ON-CHAIN DATA (#${height})`;
+        blockCache.set(key, data);
+        return data;
+      } catch (err) {
+        console.error('mempool.space API error', err);
+        dot.className = 'dot';
+        statusText.textContent = `DATA NEDOSTUPNÁ (#${height})`;
+        return { ok: false, height, transactions: [] };
+      }
+    }
+
+    // --- BUILD 3D BITMAP BLOCK FROM REAL TRANSACTIONS ---
+    function createBitmapBlockMesh(blockData, offsetX, isCenter) {
+      const group = new THREE.Group();
+      group.position.set(offsetX, 0, isCenter ? 0 : -3.5);
+      group.userData = { blockData, isCenter };
+      const cubeSize = 10.5;
+
+      const coreGeo = new THREE.BoxGeometry(cubeSize * 0.94, cubeSize * 0.94, cubeSize * 0.94);
+      const coreMat = new THREE.MeshBasicMaterial({ color: blockData.ok ? 0xff8800 : 0x3a2a14 });
+      group.add(new THREE.Mesh(coreGeo, coreMat));
+
+      const faces = [
+        { rot: [0, 0, 0],            pos: [0, 0, cubeSize / 2] },
+        { rot: [0, Math.PI, 0],      pos: [0, 0, -cubeSize / 2] },
+        { rot: [-Math.PI / 2, 0, 0], pos: [0, cubeSize / 2, 0] },
+        { rot: [Math.PI / 2, 0, 0],  pos: [0, -cubeSize / 2, 0] },
+        { rot: [0, Math.PI / 2, 0],  pos: [cubeSize / 2, 0, 0] },
+        { rot: [0, -Math.PI / 2, 0], pos: [-cubeSize / 2, 0, 0] }
+      ];
+      const txs = blockData.transactions;
+      // Few txs (early blocks): put them all on every face as monoliths; otherwise distribute round-robin
+      const faceTxs = faces.map(() => []);
+      if (txs.length <= 12) faces.forEach((f, i) => faceTxs[i] = txs.slice());
+      else txs.forEach((tx, i) => faceTxs[i % 6].push(tx));
+
+      faces.forEach((face, fIdx) => {
+        const items = faceTxs[fIdx];
+        if (!items.length) return;
+        const faceGroup = new THREE.Group();
+        faceGroup.position.set(...face.pos);
+        faceGroup.rotation.set(...face.rot);
+        const layout = generateMondrianLayout(items, -cubeSize / 2, -cubeSize / 2, cubeSize, cubeSize);
+        const gap = items.length <= 12 ? 0.14 : 0.08;
+        layout.forEach((cell) => {
+          const pw = Math.max(0.15, cell.w - gap);
+          const ph = Math.max(0.15, cell.h - gap);
+          // glow from real fee rate (log scale, ~1..300 sat/vB); coinbase gets a fixed warm glow
+          const heat = cell.isCoinbase ? 0.9 : (cell.feeRate === null ? 0 : Math.min(1, Math.log10(1 + cell.feeRate) / Math.log10(301)));
+          const depth = 0.55 + heat * 0.65;
+          const geo = new THREE.BoxGeometry(pw, ph, depth);
+          const baseColor = new THREE.Color().setHSL(0.08 + heat * 0.04, 0.88, isCenter ? (0.38 + heat * 0.25) : (0.22 + heat * 0.15));
+          const emissiveColor = new THREE.Color().setHSL(0.07, 0.95, heat * (isCenter ? 0.22 : 0.06));
+          const mat = new THREE.MeshStandardMaterial({ color: baseColor, emissive: emissiveColor, metalness: 0.82, roughness: 0.26, bumpMap: goldBumpMap, bumpScale: 0.035 });
+          const mesh = new THREE.Mesh(geo, mat);
+          const baseZ = depth / 2 - 0.15;
+          mesh.position.set(cell.x + cell.w / 2, cell.y + cell.h / 2, baseZ);
+          const wire = new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: isCenter ? 0xffd27d : 0x996622, transparent: true, opacity: isCenter ? 0.55 : 0.22 }));
+          mesh.add(wire);
+          mesh.userData = { ...cell, isParcel: true, blockHeight: blockData.height, blockTxCount: blockData.tx_count, shownCount: txs.length, baseZ, targetZ: baseZ, baseEmissive: emissiveColor.clone(), parentBlockGroup: group };
+          faceGroup.add(mesh);
+          interactiveParcels.push(mesh);
+        });
+        group.add(faceGroup);
+      });
+
+      const labelDiv = document.createElement('div');
+      labelDiv.className = 'block-label';
+      labelDiv.innerHTML = blockData.ok
+        ? `${blockData.height}.bitmap<span class="sub">${blockData.tx_count.toLocaleString()} TXs · zobrazeno ${txs.length}</span>`
+        : `${blockData.height}.bitmap<span class="sub">${NA}</span>`;
+      labelsContainer.appendChild(labelDiv);
+      group.userData.labelEl = labelDiv;
+      scene.add(group);
+      blockGroups.push(group);
+    }
+
+    // --- LOAD 3 NEIGHBORING BLOCKS ---
+    let loadSeq = 0;
+    window.loadBlockSequence = async function(centerHeight) {
+      if (isMicroZoom) exitMicroZoom();
+      const mySeq = ++loadSeq;
+      currentCenterBlock = parseInt(centerHeight, 10);
+      document.getElementById('input-block').value = currentCenterBlock;
+      document.querySelectorAll('#bottom-center .nav-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.textContent.includes(currentCenterBlock.toLocaleString('en-US')));
+      });
+      const heights = [currentCenterBlock - 1, currentCenterBlock, currentCenterBlock + 1];
+      const results = await Promise.all(heights.map((h, i) => fetchBlockData(h, i === 1 ? 4 : 1)));
+      if (mySeq !== loadSeq) return; // a newer load started meanwhile
+      blockGroups.forEach(g => scene.remove(g));
+      blockGroups.length = 0;
+      interactiveParcels.length = 0;
+      labelsContainer.innerHTML = '';
+      selectedParcelMesh = null;
+      document.getElementById('status-text').textContent = results[1].ok ? `SKUTEČNÁ ON-CHAIN DATA (#${currentCenterBlock})` : `DATA NEDOSTUPNÁ (#${currentCenterBlock})`;
+      const spacing = 16.5;
+      results.forEach((data, idx) => {
+        createBitmapBlockMesh(data, (idx - 1) * spacing, idx === 1);
+        if (idx === 1) updateMainUI(data);
+      });
+    };
+
+    function setText(id, t) { document.getElementById(id).textContent = t; }
+
+    function updateMainUI(data) {
+      setText('ui-block-title', `BLOCK #${data.height.toLocaleString('en-US')}`);
+      setText('ui-bitmap-name', `${data.height}.bitmap`);
+      setText('tel-addr', `${data.height}.bitmap`);
+      if (!data.ok) {
+        ['ui-tx-count','ui-size','ui-fees','ui-date','tel-merkle','tel-diff','tel-medfee'].forEach(id => setText(id, NA));
+        ['insp-type','insp-val','insp-vsize','insp-fee','insp-feerate'].forEach(id => setText(id, NA));
+        setText('insp-id', `0.${data.height}.bitmap`);
+        setText('insp-txid', `TXID: ${NA}`);
+        return;
+      }
+      setText('ui-tx-count', data.tx_count.toLocaleString('en-US'));
+      setText('ui-size', `${(data.size / 1048576).toFixed(2)} MB`);
+      setText('ui-fees', data.fees);
+      setText('ui-date', new Date(data.timestamp * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC');
+      setText('tel-merkle', `${data.merkle_root.slice(0, 6)}...${data.merkle_root.slice(-4)}`);
+      setText('tel-diff', data.difficulty > 1e9 ? `${(data.difficulty / 1e12).toFixed(2)} T` : `${Math.round(data.difficulty).toLocaleString('en-US')}`);
+      setText('tel-medfee', data.medianFee);
+      if (data.transactions.length) updateParcelInspector({ ...data.transactions[0], blockHeight: data.height, blockTxCount: data.tx_count, shownCount: data.transactions.length });
+    }
+
+    // --- TRANSACTION ANATOMY MICRO-VIEW (visualisation, not real satoshis) ---
+    function enterMicroZoom(tx) {
+      if (!tx || !tx.txid) return;
+      isMicroZoom = true;
+      setText('tel-mode', 'ANATOMIE TX (VIZUALIZACE)');
+      document.getElementById('btn-micro-zoom').textContent = '← Zpět do Galerie Bloků';
+      document.getElementById('micro-note').style.display = 'block';
+      setText('micro-note', `Vizualizace, ne skutečné satoshi · ${tx.txIndex}.${tx.blockHeight}.bitmap · vstupy: ${tx.vinCount} · výstupy: ${tx.voutCount}`);
+      blockGroups.forEach(g => { g.visible = false; if (g.userData.labelEl) g.userData.labelEl.style.display = 'none'; });
+
+      microGroup = new THREE.Group();
+      // Inputs (left) – one cube per real input (max 16)
+      const nIn = Math.min(tx.vinCount, 16);
+      for (let i = 0; i < nIn; i++) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), new THREE.MeshStandardMaterial({ color: 0x996622, metalness: 0.8, roughness: 0.3, bumpMap: goldBumpMap, bumpScale: 0.02 }));
+        m.position.set(-6, (i - (nIn - 1) / 2) * 1.1, 0);
+        microGroup.add(m);
+      }
+      // Core (height from real vsize)
+      const coreH = Math.min(8, Math.max(1.5, tx.vsize / 60));
+      microGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, coreH, 24), new THREE.MeshStandardMaterial({ color: 0xffaa00, emissive: tx.hasWitness ? 0x884400 : 0x442200, metalness: 0.9, roughness: 0.1 })));
+      // Outputs (right) – stack height ~ log10(sats) of each real output (max 12 outputs)
+      const outs = tx.vouts.slice(0, 12);
+      outs.forEach((v, vIdx) => {
+        const slices = Math.min(10, Math.max(1, Math.floor(Math.log10(v.value + 1))));
+        for (let s = 0; s < slices; s++) {
+          const slab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.22, 1.6), new THREE.MeshStandardMaterial({ color: vIdx === 0 ? 0xffd27d : 0xdd8822, emissive: vIdx === 0 ? 0x442200 : 0x110800, metalness: 0.9, roughness: 0.2 }));
+          slab.position.set(6 + (vIdx % 3) * 2, Math.floor(vIdx / 3) * 3 + s * 0.28 - 5, 0);
+          microGroup.add(slab);
+        }
+      });
+      scene.add(microGroup);
+      cameraTargetPos.set(0, 1, 18);
+      controlsTargetPos.set(0, 0, 0);
+      isAnimatingCamera = true;
+    }
+
+    function exitMicroZoom() {
+      isMicroZoom = false;
+      setText('tel-mode', 'DISTRICT GALLERY');
+      document.getElementById('btn-micro-zoom').textContent = 'Anatomie transakce (vizualizace)';
+      document.getElementById('micro-note').style.display = 'none';
+      if (microGroup) { scene.remove(microGroup); microGroup = null; }
+      blockGroups.forEach(g => { g.visible = true; if (g.userData.labelEl) g.userData.labelEl.style.display = 'block'; });
+      cameraTargetPos.set(0, 4, 34);
+      controlsTargetPos.set(0, 0, 0);
+      isAnimatingCamera = true;
+    }
+
+    // --- RAYCASTER INTERACTION (3D DRAWER SLIDE-OUT) ---
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+
+    window.addEventListener('pointerdown', (e) => {
+      if (!e.isPrimary) return;
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+
+    window.addEventListener('pointerup', (e) => {
+      if (e.target.closest('.panel')) return;
+      const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (!e.isPrimary || moveDist > (e.pointerType === 'touch' ? 14 : 6) || isMicroZoom) return;
+
+      mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+      raycaster.setFromCamera(mouse, camera);
+      const intersects = raycaster.intersectObjects(interactiveParcels, false);
+
+      if (intersects.length > 0) {
+        const hitMesh = intersects[0].object;
+        const data = hitMesh.userData;
+
+        // If user clicked a neighbor block, load it as center or focus on it
+        if (selectedParcelMesh && selectedParcelMesh !== hitMesh) {
+          selectedParcelMesh.userData.targetZ = selectedParcelMesh.userData.baseZ;
+          selectedParcelMesh.material.emissive.copy(selectedParcelMesh.userData.baseEmissive);
+        }
+
+        // Toggle 3D drawer slide-out
+        const isAlreadyOpen = (selectedParcelMesh === hitMesh && hitMesh.userData.targetZ > hitMesh.userData.baseZ);
+        if (isAlreadyOpen) {
+          hitMesh.userData.targetZ = hitMesh.userData.baseZ;
+          hitMesh.material.emissive.copy(hitMesh.userData.baseEmissive);
+          selectedParcelMesh = null;
+        } else {
+          hitMesh.userData.targetZ = hitMesh.userData.baseZ + 1.45;
+          hitMesh.material.emissive.setHex(0xff8800);
+          selectedParcelMesh = hitMesh;
+          updateParcelInspector(data);
+        }
+      }
+    });
+
+    window.addEventListener('dblclick', (e) => {
+      if (e.target.closest('.panel')) return;
+      if (!isMicroZoom && selectedParcelMesh) {
+        enterMicroZoom(selectedParcelMesh.userData);
+      } else if (isMicroZoom) {
+        exitMicroZoom();
+      }
+    });
+
+    function updateParcelInspector(d) {
+      setText('insp-id', `${d.txIndex}.${d.blockHeight}.bitmap`);
+      setText('insp-type', d.isCoinbase ? 'Coinbase (odměna bloku)' : `Transakce · ${d.vinCount} vstupů / ${d.voutCount} výstupů${d.hasWitness ? ' · witness' : ''}`);
+      setText('insp-val', `${fmtBtc(d.outSats)} BTC (${d.outSats.toLocaleString('en-US')} sats)`);
+      setText('insp-vsize', `${d.vsize.toLocaleString('en-US')} vB`);
+      setText('insp-fee', d.isCoinbase ? '— (coinbase)' : (d.fee === null ? NA : `${d.fee.toLocaleString('en-US')} sats`));
+      setText('insp-feerate', d.isCoinbase ? '— (coinbase)' : (d.feeRate === null ? NA : `${d.feeRate.toFixed(1)} sat/vB`));
+      setText('insp-txid', `TXID: ${d.txid}`);
+      setText('insp-note', `Zobrazeno prvních ${d.shownCount} z ${d.blockTxCount.toLocaleString('en-US')} transakcí bloku`);
+    }
+
+
+    // --- UI EVENT LISTENERS ---
+    document.getElementById('btn-go').addEventListener('click', () => {
+      const val = parseInt(document.getElementById('input-block').value.replace(/\D/g, ''), 10);
+      if (!isNaN(val) && val >= 0) loadBlockSequence(val);
+    });
+
+    document.getElementById('input-block').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('btn-go').click();
+    });
+
+    document.getElementById('btn-prev').addEventListener('click', () => {
+      if (currentCenterBlock > 1) loadBlockSequence(currentCenterBlock - 1);
+    });
+
+    document.getElementById('btn-next').addEventListener('click', () => {
+      loadBlockSequence(currentCenterBlock + 1);
+    });
+
+    document.getElementById('btn-reset-cam').addEventListener('click', () => {
+      if (isMicroZoom) exitMicroZoom();
+      cameraTargetPos.set(0, 4, 34);
+      controlsTargetPos.set(0, 0, 0);
+      isAnimatingCamera = true;
+    });
+
+    document.getElementById('btn-micro-zoom').addEventListener('click', () => {
+      if (isMicroZoom) {
+        exitMicroZoom();
+      } else {
+        const c = blockGroups.find(g => g.userData.isCenter);
+        const tx0 = c && c.userData.blockData.transactions[0];
+        enterMicroZoom(selectedParcelMesh ? selectedParcelMesh.userData : (tx0 ? { ...tx0, blockHeight: currentCenterBlock } : null));
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      composer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // --- ANIMATION LOOP ---
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const elapsed = clock.getElapsedTime();
+
+      // Gentle cosmic drift for blocks
+      blockGroups.forEach((group, idx) => {
+        if (!group.visible) return;
+        group.position.y = Math.sin(elapsed * 0.7 + idx * 1.5) * 0.35;
+        group.rotation.y = Math.sin(elapsed * 0.25 + idx) * 0.08;
+
+        // Project 3D position to 2D screen coordinates for floating labels
+        if (group.userData.labelEl) {
+          const topPos = group.position.clone().add(new THREE.Vector3(0, 6.8, 0));
+          topPos.project(camera);
+          const x = (topPos.x * 0.5 + 0.5) * window.innerWidth;
+          const y = (-(topPos.y * 0.5) + 0.5) * window.innerHeight;
+          group.userData.labelEl.style.left = `${x}px`;
+          group.userData.labelEl.style.top = `${y}px`;
+          group.userData.labelEl.style.opacity = topPos.z < 1 ? '1' : '0';
+        }
+      });
+
+      // Smoothly animate 3D drawer slide-out on parcels
+      interactiveParcels.forEach((mesh) => {
+        mesh.position.z += (mesh.userData.targetZ - mesh.position.z) * 0.14;
+      });
+
+      // Rotate micro-zoom satoshi cloud
+      if (isMicroZoom && microGroup) {
+        microGroup.rotation.y = elapsed * 0.18;
+        microGroup.rotation.x = Math.sin(elapsed * 0.3) * 0.1;
+      }
+
+      // Slowly drift starfield
+      starSystem.rotation.y = elapsed * 0.012;
+
+      // Smooth camera transition
+      if (isAnimatingCamera) {
+        camera.position.lerp(cameraTargetPos, 0.08);
+        controls.target.lerp(controlsTargetPos, 0.08);
+        if (camera.position.distanceTo(cameraTargetPos) < 0.1) {
+          isAnimatingCamera = false;
+        }
+      }
+
+      controls.update();
+      composer.render();
+    }
+
+    // Initial load: Block 767,778 | 767,779 | 767,780
+    loadBlockSequence(767779);
+    animate();
+  </script>
+</body>
+</html>

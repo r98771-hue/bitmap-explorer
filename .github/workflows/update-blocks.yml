@@ -1,0 +1,82 @@
+name: Update Bitmap Explorer blocks
+
+on:
+  schedule:
+    - cron: "23 5 * * *"   # 06:23 Europe/Berlin in winter (CET), 07:23 in summer (CEST)
+  workflow_dispatch:
+    inputs:
+      force_deploy:
+        description: "Deploy even when no new blocks were added"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bitmap-explorer-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Record current data fingerprint
+        run: sha256sum site/blocks.bin site/blocks.json > /tmp/before.sha
+
+      - name: Append new blocks from mempool.space
+        run: python scripts/update_blocks.py
+
+      - name: Validate block data
+        run: python scripts/check_blocks.py
+
+      - name: Detect data changes
+        id: changes
+        run: |
+          if sha256sum -c /tmp/before.sha >/dev/null 2>&1; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Block data unchanged"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            echo "Block data changed"
+          fi
+
+      - name: Commit updated block data
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/blocks.bin site/blocks.json
+          git commit -m "Update Bitcoin blocks $(date -u +%F)"
+          git pull --rebase origin main
+          git push origin HEAD:main
+
+      - name: Restore live gallery pages before deploy
+        if: steps.changes.outputs.changed == 'true' || (github.event_name == 'workflow_dispatch' && inputs.force_deploy)
+        run: python scripts/restore_gallery.py
+
+      - name: Confirm deploy folder still has the live site
+        if: steps.changes.outputs.changed == 'true' || (github.event_name == 'workflow_dispatch' && inputs.force_deploy)
+        run: |
+          test -s site/explorer.html
+          test -s site/index.html
+          test -s site/cz.html
+          test -s site/blocks.bin
+          test -s site/blocks.json
+          test -s site/CNAME
+          test -s site/guide/v14/d1.webp
+          test -s site/guide/v14/w1.webp
+          python scripts/check_blocks.py
+
+      - name: Deploy to bitmap-gallery.surge.sh
+        if: steps.changes.outputs.changed == 'true' || (github.event_name == 'workflow_dispatch' && inputs.force_deploy)
+        env:
+          SURGE_LOGIN: ${{ secrets.SURGE_LOGIN }}
+          SURGE_TOKEN: ${{ secrets.SURGE_TOKEN }}
+        run: npx --yes surge --project site --domain bitmap-gallery.surge.sh

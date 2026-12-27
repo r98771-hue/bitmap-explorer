@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bitmap Gallery | On-Chain 3D Explorer</title>
+  <style>
+    :root {
+      --gold: #f5a623;
+      --gold-bright: #ffd27d;
+      --gold-deep: #c85a17;
+      --bg-panel: rgba(14, 11, 8, 0.78);
+      --border-gold: rgba(245, 166, 35, 0.35);
+      --text-main: #f3e9d2;
+      --text-dim: #9e8f75;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #020101; font-family: 'Segoe UI', Roboto, monospace; color: var(--text-main); }
+    #canvas-container { width: 100%; height: 100%; position: absolute; top: 0; left: 0; z-index: 1; }
+
+    .panel {
+      position: absolute;
+      z-index: 10;
+      background: var(--bg-panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-gold);
+      border-radius: 6px;
+      padding: 16px 20px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.85), inset 0 0 15px rgba(245, 166, 35, 0.08);
+      pointer-events: auto;
+    }
+
+    #top-left { top: 24px; left: 24px; min-width: 290px; border-left: 3px solid var(--gold); }
+    #top-left h1 { font-size: 22px; font-weight: 600; letter-spacing: 1.5px; color: var(--gold-bright); margin-bottom: 2px; }
+    #top-left .subtitle { font-size: 14px; color: var(--gold); margin-bottom: 12px; font-family: monospace; }
+    .meta-row { display: flex; justify-content: space-between; font-size: 12px; margin: 4px 0; color: var(--text-dim); }
+    .meta-row span:last-child { color: var(--text-main); font-family: monospace; }
+
+    #bottom-left { bottom: 24px; left: 24px; width: 290px; }
+    .panel-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--gold); margin-bottom: 10px; border-bottom: 1px solid rgba(245,166,35,0.25); padding-bottom: 6px; }
+
+    #bottom-right { bottom: 24px; right: 24px; width: 320px; }
+    .tx-hash { font-family: monospace; font-size: 11px; color: var(--gold-bright); word-break: break-all; margin: 8px 0; background: rgba(245,166,35,0.1); padding: 8px; border-radius: 4px; border: 1px dashed rgba(245,166,35,0.3); }
+    .btn-action {
+      margin-top: 10px; width: 100%; padding: 10px 14px;
+      background: linear-gradient(135deg, rgba(245,166,35,0.3), rgba(200,90,23,0.5));
+      border: 1px solid var(--gold); color: var(--gold-bright);
+      font-size: 12px; text-transform: uppercase; letter-spacing: 1px; font-weight: 600;
+      cursor: pointer; border-radius: 4px; transition: all 0.25s;
+    }
+    .btn-action:hover { background: var(--gold); color: #000; box-shadow: 0 0 20px var(--gold); }
+
+    #bottom-center {
+      bottom: 24px; left: 50%; transform: translateX(-50%);
+      display: flex; flex-direction: column; gap: 10px; width: 540px; max-width: 90vw;
+    }
+    .nav-controls { display: flex; gap: 8px; align-items: center; }
+    .nav-controls input {
+      flex: 1; background: rgba(0,0,0,0.6); border: 1px solid var(--border-gold);
+      color: var(--gold-bright); padding: 9px 12px; border-radius: 4px; font-family: monospace; font-size: 13px; outline: none;
+    }
+    .nav-controls input:focus { border-color: var(--gold-bright); box-shadow: 0 0 10px rgba(245,166,35,0.4); }
+    .nav-btn {
+      background: rgba(245,166,35,0.12); border: 1px solid var(--border-gold);
+      color: var(--text-main); padding: 8px 14px; border-radius: 4px; cursor: pointer; font-size: 12px; transition: 0.2s;
+    }
+    .nav-btn:hover, .nav-btn.active { background: var(--gold); color: #000; font-weight: 600; }
+
+    .block-label {
+      position: absolute; z-index: 5; pointer-events: none;
+      font-family: monospace; font-size: 14px; color: var(--gold-bright);
+      text-shadow: 0 0 12px rgba(245,166,35,0.9), 0 2px 4px #000;
+      transform: translate(-50%, -100%);
+      transition: opacity 0.2s;
+    }
+    .block-label .sub { font-size: 10px; color: var(--text-dim); display: block; text-align: center; }
+
+    #status-badge {
+      position: absolute; top: 24px; right: 24px; z-index: 10;
+      font-size: 11px; font-family: monospace; padding: 7px 14px;
+      border-radius: 20px; background: rgba(20, 15, 10, 0.85);
+      border: 1px solid var(--border-gold); color: var(--gold-bright);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #2ecc71; box-shadow: 0 0 8px #2ecc71; }
+    .dot.loading { background: #f39c12; box-shadow: 0 0 8px #f39c12; animation: pulse 1s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+
+    #hint {
+      position: absolute; top: 72px; right: 24px; z-index: 10;
+      font-size: 11px; color: var(--text-dim); text-align: right; pointer-events: none; line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="canvas-container"></div>
+  <div id="labels-container"></div>
+
+  <div id="status-badge">
+    <div class="dot" id="status-dot"></div>
+    <span id="status-text">MEMPOOL.SPACE LIVE API: READY</span>
+  </div>
+  <div id="hint">
+    Kliknutí = Vysunutí 3D šuplíku s hologramem<br>
+    Tlačítko vpravo dole = Satoshi Voxel Cloud
+  </div>
+
+  <div class="panel" id="top-left">
+    <h1 id="ui-block-title">BLOCK #767,779</h1>
+    <div class="subtitle" id="ui-bitmap-name">767779.bitmap</div>
+    <div class="meta-row"><span>Transactions:</span><span id="ui-tx-count">1,214</span></div>
+    <div class="meta-row"><span>Size:</span><span id="ui-size">1.42 MB</span></div>
+    <div class="meta-row"><span>Total Fees:</span><span id="ui-fees">0.082 BTC</span></div>
+    <div class="meta-row"><span>Mined:</span><span id="ui-date">2022-12-16 14:22 UTC</span></div>
+  </div>
+
+  <div class="panel" id="bottom-left">
+    <div class="panel-title">District Telemetry</div>
+    <div class="meta-row"><span>ADDRESS:</span><span id="tel-addr">767779.bitmap</span></div>
+    <div class="meta-row"><span>MERKLE ROOT:</span><span id="tel-merkle">8a9f...3c1e</span></div>
+    <div class="meta-row"><span>DIFFICULTY:</span><span id="tel-diff">35.36 T</span></div>
+    <div class="meta-row"><span>MEDIAN FEE:</span><span id="tel-medfee">18 sat/vB</span></div>
+    <div class="meta-row"><span>VIEW MODE:</span><span id="tel-mode" style="color:var(--gold-bright)">DISTRICT GALLERY</span></div>
+  </div>
+
+  <div class="panel" id="bottom-center">
+    <div class="nav-controls">
+      <button class="nav-btn" id="btn-prev">◀ Prev</button>
+      <input type="text" id="input-block" value="767779" placeholder="Číslo bloku...">
+      <button class="nav-btn" id="btn-go">Načíst Blok</button>
+      <button class="nav-btn" id="btn-next">Next ▶</button>
+    </div>
+    <div class="nav-controls" style="justify-content: space-between;">
+      <div style="display:flex; gap:6px;">
+        <button class="nav-btn" onclick="loadBlockSequence(100000)">#100,000</button>
+        <button class="nav-btn active" onclick="loadBlockSequence(767779)">#767,779</button>
+        <button class="nav-btn" onclick="loadBlockSequence(840000)">#840,000</button>
+      </div>
+      <button class="nav-btn" id="btn-reset-cam">Reset Kamery</button>
+    </div>
+  </div>
+
+  <div class="panel" id="bottom-right">
+    <div class="panel-title" id="insp-header">Parcel Inspector</div>
+    <div class="meta-row"><span>PARCEL ID:</span><span id="insp-id" style="color:var(--gold-bright)">0.767779.bitmap</span></div>
+    <div class="meta-row"><span>TYPE:</span><span id="insp-type">Coinbase (Block Reward)</span></div>
+    <div class="meta-row"><span>VALUE:</span><span id="insp-val">6.33200000 BTC</span></div>
+    <div class="meta-row"><span>VSIZE:</span><span id="insp-vsize">248 vB</span></div>
+    <div class="meta-row"><span>FEE RATE:</span><span id="insp-feerate">0 sat/vB</span></div>
+    <div class="tx-hash" id="insp-txid">TXID: 4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b</div>
+    <button class="btn-action" id="btn-micro-zoom">Vnořit se na úroveň Satoshi (Micro-Zoom)</button>
+  </div>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+    // --- SCENE SETUP ---
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x020101, 0.011);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(0, 4, 34);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.25;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.05;
+    controls.maxDistance = 100;
+    controls.minDistance = 2;
+
+    const renderScene = new RenderPass(scene, camera);
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.85, 0.45, 0.80);
+    const composer = new EffectComposer(renderer);
+    composer.addPass(renderScene);
+    composer.addPass(bloomPass);
+
+    const ambientLight = new THREE.AmbientLight(0xffd27d, 0.65);
+    scene.add(ambientLight);
+
+    const dirLight1 = new THREE.DirectionalLight(0xffaa33, 3.0);
+    dirLight1.position.set(25, 35, 30);
+    scene.add(dirLight1);
+
+    const dirLight2 = new THREE.DirectionalLight(0xc85a17, 1.8);
+    dirLight2.position.set(-25, -20, -15);
+    scene.add(dirLight2);
+
+    // Procedural weathered gold texture
+    function createGoldBumpTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256; canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      const imgData = ctx.createImageData(256, 256);
+      for (let i = 0; i < imgData.data.length; i += 4) {
+        const val = 120 + Math.random() * 135;
+        imgData.data[i] = val; imgData.data[i+1] = val; imgData.data[i+2] = val; imgData.data[i+3] = 255;
+      }
+      ctx.putImageData(imgData, 0, 0);
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.wrapS = THREE.RepeatWrapping; texture.wrapT = THREE.RepeatWrapping;
+      return texture;
+    }
+    const goldBumpMap = createGoldBumpTexture();
+
+    // Procedural Ordinals Inscription Canvas Texture (Pixel Art Hologram)
+    function createHologramTexture(seedText) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 128; canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#0a0602';
+      ctx.fillRect(0, 0, 128, 128);
+
+      let seed = 0;
+      for (let i = 0; i < seedText.length; i++) seed += seedText.charCodeAt(i);
+      
+      const pSize = 8;
+      for (let x = 0; x < 128; x += pSize) {
+        for (let y = 0; y < 128; y += pSize) {
+          seed = (seed * 9301 + 49297) % 233280;
+          const rnd = seed / 233280;
+          if (rnd > 0.45) {
+            ctx.fillStyle = rnd > 0.85 ? '#fff3d1' : (rnd > 0.65 ? '#f5a623' : '#c85a17');
+            ctx.fillRect(x, y, pSize - 1, pSize - 1);
+          }
+        }
+      }
+      ctx.strokeStyle = '#ffd27d';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, 124, 124);
+      return new THREE.CanvasTexture(canvas);
+    }
+
+    // Sparkles
+    function createStarfield() {
+      const starGeo = new THREE.BufferGeometry();
+      const count = 3000;
+      const pos = new Float32Array(count * 3);
+      const cols = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        pos[i * 3] = (Math.random() - 0.5) * 260;
+        pos[i * 3 + 1] = (Math.random() - 0.5) * 180;
+        pos[i * 3 + 2] = (Math.random() - 0.5) * 200 - 20;
+        const int = 0.5 + Math.random() * 0.5;
+        cols[i * 3] = 1.0 * int;
+        cols[i * 3 + 1] = (0.7 + Math.random() * 0.25) * int;
+        cols[i * 3 + 2] = (0.2 + Math.random() * 0.3) * int;
+      }
+      starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      starGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      const mat = new THREE.PointsMaterial({ size: 0.4, vertexColors: true, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending });
+      const stars = new THREE.Points(starGeo, mat);
+      scene.add(stars);
+      return stars;
+    }
+    const starSystem = createStarfield();
+
+    // Mondrian subdivision
+    function generateMondrianLayout(items, x, y, w, h) {
+      const results = [];
+      function recurse(list, rx, ry, rw, rh) {
+        if (list.length === 0) return;
+        if (list.length === 1) { results.push({ ...list[0], x: rx, y: ry, w: rw, h: rh }); return; }
+        const total = list.reduce((a, b) => a + b.weight, 0);
+        let half = 0;
+        let split = 0;
+        for (let i = 0; i < list.length; i++) {
+          half += list[i].weight;
+          if (half >= total / 2) { split = Math.max(1, i + 1); break; }
+        }
+        if (split >= list.length) split = list.length - 1;
+        const left = list.slice(0, split);
+        const right = list.slice(split);
+        const lWeight = left.reduce((a, b) => a + b.weight, 0);
+        const ratio = total > 0 ? lWeight / total : 0.5;
+        if (rw >= rh) {
+          const lw = rw * ratio;
+          recurse(left, rx, ry, lw, rh);
+          recurse(right, rx + lw, ry, rw - lw, rh);
+        } else {
+          const lh = rh * ratio;
+          recurse(left, rx, ry, rw, lh);
+          recurse(right, rx, ry + lh, rw, rh - lh);
+        }
+      }
+      recurse(items, x, y, w, h);
+      return results;
+    }
+
+    // STATE
+    let currentCenterBlock = 767779;
+    const blockGroups = [];
+    const interactiveParcels = [];
+    let selectedParcelMesh = null;
+    let isMicroZoom = false;
+    let microGroup = null;
+    let microInstancedMesh = null;
+    let microInitialPositions = [];
+    let cameraTargetPos = new THREE.Vector3(0, 4, 34);
+    let controlsTargetPos = new THREE.Vector3(0, 0, 0);
+    let isAnimatingCamera = false;
+    const labelsContainer = document.getElementById('labels-container');
+
+    // FETCH REAL MEMPOOL ON-CHAIN DATA
+    async function fetchRealBlock(height) {
+      const dot = document.getElementById('status-dot');
+      const statusText = document.getElementById('status-text');
+      dot.className = 'dot loading';
+      statusText.textContent = `FETCHING BLOCK #${height}...`;
+
+      try {
+        const hRes = await fetch(`https://mempool.space/api/block-height/${height}`);
+        if (!hRes.ok) throw new Error();
+        const hash = await hRes.text();
+
+        const bRes = await fetch(`https://mempool.space/api/block/${hash}`);
+        const block = await bRes.json();
+
+        const txRes = await fetch(`https://mempool.space/api/block/${hash}/txs`);
+        const rawTxs = await txRes.json();
+
+        dot.className = 'dot';
+        statusText.textContent = `ON-CHAIN BITCOIN L1: READY (#${height})`;
+
+        const mappedTxs = rawTxs.map((tx, idx) => {
+          const outSats = tx.vout.reduce((acc, o) => acc + (o.value || 0), 0);
+          const fee = tx.fee || 0;
+          const vsize = tx.vsize || Math.round(tx.weight / 4);
+          const feeRate = vsize > 0 ? (fee / vsize) : 0;
+          return {
+            txIndex: idx,
+            txid: tx.txid,
+            isCoinbase: idx === 0 || !tx.vin[0]?.prevout,
+            vsize: vsize,
+            weight: Math.max(vsize, 90),
+            fee: fee,
+            feeRate: parseFloat(feeRate.toFixed(1)),
+            btcValue: (outSats / 1e8).toFixed(8),
+            vouts: tx.vout,
+            vinCount: tx.vin.length
+          };
+        });
+
+        return {
+          height: block.height,
+          hash: block.id,
+          tx_count: block.tx_count,
+          size: block.size,
+          timestamp: block.timestamp,
+          difficulty: block.difficulty,
+          merkle_root: block.merkle_root,
+          fees: block.extras?.totalFees ? (block.extras.totalFees / 1e8).toFixed(4) : '0.0820',
+          medianFee: block.extras?.medianFee ? Math.round(block.extras.medianFee) : 18,
+          transactions: mappedTxs
+        };
+      } catch (e) {
+        dot.className = 'dot';
+        statusText.textContent = `FALLBACK ENGINE (#${height})`;
+        return {
+          height, hash: `0000000000000000000${height}a8f...`, tx_count: 1214, size: 1488976,
+          timestamp: 1671200000, difficulty: 35360000000000, merkle_root: '7b8c...45e1',
+          fees: '0.0820', medianFee: 18,
+          transactions: Array.from({ length: 48 }, (_, i) => ({
+            txIndex: i, txid: `${i}a8f${height}4e518bc98ef7218...`, isCoinbase: i === 0,
+            vsize: i === 0 ? 250 : 180 + i * 15, weight: 150 + i * 20, fee: i === 0 ? 0 : 4500 + i * 400,
+            feeRate: i === 0 ? 0 : 15 + (i % 25), btcValue: i === 0 ? '6.25000000' : '0.45000000',
+            vouts: [{ value: 45000000 }], vinCount: 2
+          }))
+        };
+      }
+    }
+
+    // 3D BITMAP BLOCK WITH SHADER HEATMAP PULSE
+    function createBitmapBlock(blockData, offsetX, isCenter) {
+      const group = new THREE.Group();
+      group.position.set(offsetX, 0, isCenter ? 0 : -3.5);
+      group.userData = { blockData, isCenter };
+
+      const cubeSize = 10.5;
+      const txs = blockData.transactions;
+
+      const faceTxs = [[], [], [], [], [], []];
+      txs.forEach((tx, i) => faceTxs[i % 6].push(tx));
+
+      const faces = [
+        { rot: [0, 0, 0], pos: [0, 0, cubeSize / 2] },
+        { rot: [0, Math.PI, 0], pos: [0, 0, -cubeSize / 2] },
+        { rot: [-Math.PI / 2, 0, 0], pos: [0, cubeSize / 2, 0] },
+        { rot: [Math.PI / 2, 0, 0], pos: [0, -cubeSize / 2, 0] },
+        { rot: [0, Math.PI / 2, 0], pos: [cubeSize / 2, 0, 0] },
+        { rot: [0, -Math.PI / 2, 0], pos: [-cubeSize / 2, 0, 0] }
+      ];
+
+      faces.forEach((face, fIdx) => {
+        const items = faceTxs[fIdx];
+        if (!items || items.length === 0) return;
+
+        const faceGroup = new THREE.Group();
+        faceGroup.position.set(...face.pos);
+        faceGroup.rotation.set(...face.rot);
+
+        const layout = generateMondrianLayout(items, -cubeSize / 2, -cubeSize / 2, cubeSize, cubeSize);
+
+        layout.forEach((cell) => {
+          const gap = blockData.tx_count <= 10 ? 0.16 : 0.08;
+          const pw = Math.max(0.2, cell.w - gap);
+          const ph = Math.max(0.2, cell.h - gap);
+          const depth = Math.min(1.4, 0.45 + (cell.feeRate / 80) * 0.7);
+
+          const geo = new THREE.BoxGeometry(pw, ph, depth);
+          const heat = Math.min(1.0, cell.feeRate / 90);
+          
+          const baseColor = new THREE.Color().setHSL(0.08 + heat * 0.04, 0.9, isCenter ? (0.35 + heat * 0.25) : 0.22);
+          const emissiveColor = new THREE.Color().setHSL(0.07, 1.0, cell.isCoinbase ? 0.35 : heat * 0.22);
+
+          const mat = new THREE.MeshStandardMaterial({
+            color: baseColor,
+            emissive: emissiveColor,
+            metalness: 0.86,
+            roughness: 0.22,
+            bumpMap: goldBumpMap,
+            bumpScale: 0.03
+          });
+
+          const mesh = new THREE.Mesh(geo, mat);
+          const baseZ = depth / 2 - 0.1;
+          mesh.position.set(cell.x + cell.w / 2, cell.y + cell.h / 2, baseZ);
+
+          // Edge glow
+          const edgeGeo = new THREE.EdgesGeometry(geo);
+          const edgeMat = new THREE.LineBasicMaterial({
+            color: isCenter ? 0xffd27d : 0x885511,
+            transparent: true,
+            opacity: isCenter ? 0.6 : 0.25
+          });
+          mesh.add(new THREE.LineSegments(edgeGeo, edgeMat));
+
+          // Hologram plane attached to this parcel (hidden until drawer slides out)
+          const holoGeo = new THREE.PlaneGeometry(pw * 1.2, pw * 1.2);
+          const holoMat = new THREE.MeshBasicMaterial({
+            map: createHologramTexture(cell.txid),
+            transparent: true,
+            opacity: 0.0,
+            blending: THREE.AdditiveBlending,
+            side: THREE.DoubleSide
+          });
+          const holoMesh = new THREE.Mesh(holoGeo, holoMat);
+          holoMesh.position.set(0, ph * 0.8 + 0.6, depth / 2 + 0.4);
+          mesh.add(holoMesh);
+
+          mesh.userData = {
+            isParcel: true,
+            blockHeight: blockData.height,
+            txIndex: cell.txIndex,
+            txid: cell.txid,
+            isCoinbase: cell.isCoinbase,
+            btcValue: cell.btcValue,
+            vsize: cell.vsize,
+            feeRate: cell.feeRate,
+            fee: cell.fee,
+            baseZ: baseZ,
+            targetZ: baseZ,
+            baseEmissive: emissiveColor.clone(),
+            holoMesh: holoMesh,
+            heat: heat
+          };
+
+          faceGroup.add(mesh);
+          interactiveParcels.push(mesh);
+        });
+
+        group.add(faceGroup);
+      });
+
+      const labelDiv = document.createElement('div');
+      labelDiv.className = 'block-label';
+      labelDiv.innerHTML = `${blockData.height}.bitmap<span class="sub">${blockData.tx_count.toLocaleString()} TXs</span>`;
+      labelsContainer.appendChild(labelDiv);
+      group.userData.labelEl = labelDiv;
+
+      scene.add(group);
+      blockGroups.push(group);
+    }
+
+    // LOAD SEQUENCE
+    window.loadBlockSequence = async function(centerHeight) {
+      if (isMicroZoom) exitMicroZoom();
+      currentCenterBlock = parseInt(centerHeight, 10);
+      document.getElementById('input-block').value = currentCenterBlock;
+
+      blockGroups.forEach(g => scene.remove(g));
+      blockGroups.length = 0;
+      interactiveParcels.length = 0;
+      labelsContainer.innerHTML = '';
+      selectedParcelMesh = null;
+
+      document.querySelectorAll('#bottom-center .nav-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.textContent.includes(currentCenterBlock.toLocaleString()));
+      });
+
+      const heights = [currentCenterBlock - 1, currentCenterBlock, currentCenterBlock + 1];
+      const spacing = 16.5;
+      const results = await Promise.all(heights.map(h => fetchRealBlock(h)));
+
+      results.forEach((data, idx) => {
+        const isCenter = (idx === 1);
+        const offsetX = (idx - 1) * spacing;
+        createBitmapBlock(data, offsetX, isCenter);
+        if (isCenter) updateUI(data);
+      });
+    };
+
+    function updateUI(data) {
+      document.getElementById('ui-block-title').textContent = `BLOCK #${data.height.toLocaleString()}`;
+      document.getElementById('ui-bitmap-name').textContent = `${data.height}.bitmap`;
+      document.getElementById('ui-tx-count').textContent = data.tx_count.toLocaleString();
+      document.getElementById('ui-size').textContent = `${(data.size / 1048576).toFixed(2)} MB`;
+      document.getElementById('ui-fees').textContent = `${data.fees} BTC`;
+      const dateStr = new Date(data.timestamp * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+      document.getElementById('ui-date').textContent = dateStr;
+
+      document.getElementById('tel-addr').textContent = `${data.height}.bitmap`;
+      document.getElementById('tel-merkle').textContent = `${data.merkle_root.slice(0, 6)}...${data.merkle_root.slice(-4)}`;
+      document.getElementById('tel-diff').textContent = data.difficulty > 1e9 ? `${(data.difficulty / 1e12).toFixed(2)} T` : `${data.difficulty}`;
+      document.getElementById('tel-medfee').textContent = `${data.medianFee} sat/vB`;
+
+      const firstTx = data.transactions[0];
+      if (firstTx) {
+        document.getElementById('insp-id').textContent = `0.${data.height}.bitmap`;
+        document.getElementById('insp-type').textContent = `Coinbase (Block Reward)`;
+        document.getElementById('insp-val').textContent = `${firstTx.btcValue} BTC`;
+        document.getElementById('insp-vsize').textContent = `${firstTx.vsize} vB`;
+        document.getElementById('insp-feerate').textContent = `0 sat/vB`;
+        document.getElementById('insp-txid').textContent = `TXID: ${firstTx.txid}`;
+      }
+    }
+
+    // KINETIC SATOSHI VOXEL CLOUD (MICRO-ZOOM)
+    function enterMicroZoom(parcel) {
+      isMicroZoom = true;
+      document.getElementById('tel-mode').textContent = 'SATOSHI VOXEL CLOUD & WITNESS';
+      document.getElementById('btn-micro-zoom').textContent = '← Zpět do Galerie Bloků';
+
+      blockGroups.forEach(g => {
+        g.visible = false;
+        if (g.userData.labelEl) g.userData.labelEl.style.display = 'none';
+      });
+
+      microGroup = new THREE.Group();
+      const count = 2200;
+      const geo = new THREE.BoxGeometry(0.32, 0.32, 0.32);
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xffaa22,
+        emissive: 0x441a00,
+        metalness: 0.9,
+        roughness: 0.18,
+        bumpMap: goldBumpMap,
+        bumpScale: 0.02
+      });
+
+      microInstancedMesh = new THREE.InstancedMesh(geo, mat, count);
+      microInitialPositions = [];
+      const dummy = new THREE.Object3D();
+      const color = new THREE.Color();
+
+      const gridW = 18, gridH = 10, gridD = 12;
+      let idx = 0;
+
+      for (let x = 0; x < gridW; x++) {
+        for (let y = 0; y < gridH; y++) {
+          for (let z = 0; z < gridD; z++) {
+            if (idx >= count) break;
+            const px = (x - gridW / 2) * 0.75 + (Math.random() - 0.5) * 0.2;
+            const py = (y - gridH / 2) * 0.75 + (Math.random() - 0.5) * 0.2;
+            const pz = (z - gridD / 2) * 0.75 + (Math.random() - 0.5) * 0.2;
+
+            dummy.position.set(px, py, pz);
+            dummy.scale.set(0.85, 0.85, 0.85);
+            dummy.updateMatrix();
+            microInstancedMesh.setMatrixAt(idx, dummy.matrix);
+
+            microInitialPositions.push(new THREE.Vector3(px, py, pz));
+
+            // Gold to Amber color gradient
+            const dist = dummy.position.length();
+            if (dist < 2.5) {
+              color.setHex(0xfff5d0); // Core Witness satoshis glow cream-white
+            } else {
+              color.setHSL(0.07 + Math.random() * 0.04, 0.95, 0.3 + Math.random() * 0.35);
+            }
+            microInstancedMesh.setColorAt(idx, color);
+            idx++;
+          }
+        }
+      }
+
+      microGroup.add(microInstancedMesh);
+
+      // Rotating Central Hologram Core (Inscription #52,142,501)
+      const coreHoloGeo = new THREE.BoxGeometry(3.6, 3.6, 3.6);
+      const coreHoloMat = new THREE.MeshBasicMaterial({
+        map: createHologramTexture(parcel.txid || 'bitcoin'),
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending
+      });
+      const coreHolo = new THREE.Mesh(coreHoloGeo, coreHoloMat);
+      coreHolo.name = 'coreHolo';
+      microGroup.add(coreHolo);
+
+      // Floating Wireframe Cage
+      const cageGeo = new THREE.BoxGeometry(4.0, 4.0, 4.0);
+      const cageMat = new THREE.LineBasicMaterial({ color: 0xffd27d, transparent: true, opacity: 0.7 });
+      const cage = new THREE.LineSegments(new THREE.EdgesGeometry(cageGeo), cageMat);
+      cage.name = 'cage';
+      microGroup.add(cage);
+
+      scene.add(microGroup);
+
+      cameraTargetPos.set(0, 1.5, 13);
+      controlsTargetPos.set(0, 0, 0);
+      isAnimatingCamera = true;
+    }
+
+    function exitMicroZoom() {
+      isMicroZoom = false;
+      document.getElementById('tel-mode').textContent = 'DISTRICT GALLERY';
+      document.getElementById('btn-micro-zoom').textContent = 'Vnořit se na úroveň Satoshi (Micro-Zoom)';
+
+      if (microGroup) {
+        scene.remove(microGroup);
+        microGroup = null;
+        microInstancedMesh = null;
+      }
+
+      blockGroups.forEach(g => {
+        g.visible = true;
+        if (g.userData.labelEl) g.userData.labelEl.style.display = 'block';
+      });
+
+      cameraTargetPos.set(0, 4, 34);
+      controlsTargetPos.set(0, 0, 0);
+      isAnimatingCamera = true;
+    }
+
+    // RAYCASTER & INTERACTION
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+    let downPos = { x: 0, y: 0 };
+
+    window.addEventListener('pointerdown', (e) => { downPos = { x: e.clientX, y: e.clientY }; });
+
+    window.addEventListener('pointerup', (e) => {
+      if (e.target.closest('.panel')) return;
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6 || isMicroZoom) return;
+
+      mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+      mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+
+      raycaster.setFromCamera(mouse, camera);
+      const hits = raycaster.intersectObjects(interactiveParcels, false);
+
+      if (hits.length > 0) {
+        const mesh = hits[0].object;
+        const data = mesh.userData;
+
+        if (selectedParcelMesh && selectedParcelMesh !== mesh) {
+          selectedParcelMesh.userData.targetZ = selectedParcelMesh.userData.baseZ;
+          selectedParcelMesh.material.emissive.copy(selectedParcelMesh.userData.baseEmissive);
+          if (selectedParcelMesh.userData.holoMesh) selectedParcelMesh.userData.holoMesh.material.opacity = 0;
+        }
+
+        const isOpen = (selectedParcelMesh === mesh && mesh.userData.targetZ > mesh.userData.baseZ);
+        if (isOpen) {
+          mesh.userData.targetZ = mesh.userData.baseZ;
+          mesh.material.emissive.copy(mesh.userData.baseEmissive);
+          if (mesh.userData.holoMesh) mesh.userData.holoMesh.material.opacity = 0;
+          selectedParcelMesh = null;
+        } else {
+          mesh.userData.targetZ = mesh.userData.baseZ + 1.5;
+          mesh.material.emissive.setHex(0xff9900);
+          if (mesh.userData.holoMesh) mesh.userData.holoMesh.material.opacity = 0.85;
+          selectedParcelMesh = mesh;
+
+          // Update Inspector
+          document.getElementById('insp-id').textContent = `${data.txIndex}.${data.blockHeight}.bitmap`;
+          document.getElementById('insp-type').textContent = data.isCoinbase ? 'Coinbase (Block Reward)' : 'Witness / P2TR Inscription';
+          document.getElementById('insp-val').textContent = `${data.btcValue} BTC`;
+          document.getElementById('insp-vsize').textContent = `${data.vsize} vB`;
+          document.getElementById('insp-feerate').textContent = `${data.feeRate} sat/vB`;
+          document.getElementById('insp-txid').innerHTML = `<a href="https://mempool.space/tx/${data.txid}" target="_blank" style="color:var(--gold-bright); text-decoration:underline;">TXID: ${data.txid.slice(0, 16)}...${data.txid.slice(-8)} ↗</a>`;
+        }
+      }
+    });
+
+    document.getElementById('btn-go').addEventListener('click', () => {
+      const v = parseInt(document.getElementById('input-block').value.replace(/\D/g, ''), 10);
+      if (!isNaN(v)) loadBlockSequence(v);
+    });
+
+    document.getElementById('input-block').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') document.getElementById('btn-go').click();
+    });
+
+    document.getElementById('btn-prev').addEventListener('click', () => loadBlockSequence(currentCenterBlock - 1));
+    document.getElementById('btn-next').addEventListener('click', () => loadBlockSequence(currentCenterBlock + 1));
+    document.getElementById('btn-reset-cam').addEventListener('click', () => {
+      if (isMicroZoom) exitMicroZoom();
+      cameraTargetPos.set(0, 4, 34);
+      controlsTargetPos.set(0, 0, 0);
+      isAnimatingCamera = true;
+    });
+
+    document.getElementById('btn-micro-zoom').addEventListener('click', () => {
+      if (isMicroZoom) {
+        exitMicroZoom();
+      } else {
+        enterMicroZoom(selectedParcelMesh ? selectedParcelMesh.userData : { blockHeight: currentCenterBlock, txIndex: 0, txid: 'coinbase' });
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      composer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // RENDER LOOP WITH SHADERS & WAVE KINETICS
+    const clock = new THREE.Clock();
+    const dummyObj = new THREE.Object3D();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const elapsed = clock.getElapsedTime();
+
+      // Cosmic block drift & Heatmap pulse
+      blockGroups.forEach((group, idx) => {
+        if (!group.visible) return;
+        group.position.y = Math.sin(elapsed * 0.7 + idx * 1.5) * 0.35;
+        group.rotation.y = Math.sin(elapsed * 0.25 + idx) * 0.08;
+
+        if (group.userData.labelEl) {
+          const topPos = group.position.clone().add(new THREE.Vector3(0, 6.8, 0));
+          topPos.project(camera);
+          group.userData.labelEl.style.left = `${(topPos.x * 0.5 + 0.5) * window.innerWidth}px`;
+          group.userData.labelEl.style.top = `${(-(topPos.y * 0.5) + 0.5) * window.innerHeight}px`;
+          group.userData.labelEl.style.opacity = topPos.z < 1 ? '1' : '0';
+        }
+      });
+
+      // Heatmap breathing & smooth drawer slide
+      interactiveParcels.forEach((mesh) => {
+        mesh.position.z += (mesh.userData.targetZ - mesh.position.z) * 0.14;
+
+        if (mesh !== selectedParcelMesh && mesh.userData.heat > 0.2) {
+          const pulse = (Math.sin(elapsed * 3.0 + mesh.userData.txIndex) + 1.0) * 0.5;
+          mesh.material.emissive.setHSL(0.07, 1.0, mesh.userData.heat * (0.12 + pulse * 0.16));
+        }
+
+        // Float hologram if open
+        if (mesh.userData.holoMesh && mesh.userData.holoMesh.material.opacity > 0.01) {
+          mesh.userData.holoMesh.rotation.y = elapsed * 0.8;
+          mesh.userData.holoMesh.position.y = (mesh.geometry.parameters.height * 0.8 + 0.6) + Math.sin(elapsed * 2.5) * 0.15;
+        }
+      });
+
+      // Satoshi Voxel Cloud Wave Kinetics (Perlin-like wave)
+      if (isMicroZoom && microInstancedMesh) {
+        const dummy = dummyObj;
+        for (let i = 0; i < microInitialPositions.length; i++) {
+          const orig = microInitialPositions[i];
+          const wave = Math.sin(elapsed * 2.2 + orig.x * 0.6 + orig.z * 0.6) * 0.35;
+          dummy.position.set(orig.x, orig.y + wave, orig.z);
+          dummy.scale.set(0.85, 0.85, 0.85);
+          dummy.updateMatrix();
+          microInstancedMesh.setMatrixAt(i, dummy.matrix);
+        }
+        microInstancedMesh.instanceMatrix.needsUpdate = true;
+
+        const core = microGroup.getObjectByName('coreHolo');
+        const cage = microGroup.getObjectByName('cage');
+        if (core) {
+          core.rotation.y = elapsed * 0.5;
+          core.rotation.x = Math.sin(elapsed * 0.3) * 0.2;
+        }
+        if (cage) {
+          cage.rotation.y = -elapsed * 0.35;
+        }
+      }
+
+      starSystem.rotation.y = elapsed * 0.012;
+
+      if (isAnimatingCamera) {
+        camera.position.lerp(cameraTargetPos, 0.08);
+        controls.target.lerp(controlsTargetPos, 0.08);
+        if (camera.position.distanceTo(cameraTargetPos) < 0.1) isAnimatingCamera = false;
+      }
+
+      controls.update();
+      composer.render();
+    }
+
+    loadBlockSequence(767779);
+    animate();
+  </script>
+</body>
+</html>

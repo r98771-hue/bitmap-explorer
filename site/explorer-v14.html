@@ -1,0 +1,1669 @@
+<!DOCTYPE html>
+<!-- v8: spiral and cinematic fly-in unchanged; slide-up hover Controls dock plus the original v7 neighbour street (side blocks on both sides); UI panels auto-tuck away ~7 s after load. -->
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bitmap Explorer – v14</title>
+  <style>
+    :root {
+      --gold: #f5a623;
+      --gold-bright: #ffd27d;
+      --bg-panel: rgba(14, 11, 8, 0.78);
+      --border-gold: rgba(245, 166, 35, 0.35);
+      --text-main: #f3e9d2;
+      --text-dim: #9e8f75;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #030201; font-family: 'Segoe UI', Roboto, Helvetica, monospace; color: var(--text-main); }
+    #canvas-container { width: 100%; height: 100%; position: absolute; top: 0; left: 0; z-index: 1; }
+
+    /* Glassmorphism UI Panels */
+    .panel {
+      position: absolute;
+      z-index: 10;
+      background: var(--bg-panel);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-gold);
+      border-radius: 6px;
+      padding: 16px 20px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8), inset 0 0 15px rgba(245, 166, 35, 0.05);
+      pointer-events: auto;
+    }
+
+    /* Top Left Header */
+    #top-left { top: 24px; left: 24px; min-width: 280px; border-left: 3px solid var(--gold); }
+    #top-left h1 { font-size: 22px; font-weight: 600; letter-spacing: 1px; color: var(--gold-bright); margin-bottom: 2px; }
+    #top-left .subtitle { font-size: 15px; color: var(--gold); margin-bottom: 12px; font-family: monospace; }
+    .meta-row { display: flex; justify-content: space-between; font-size: 12px; margin: 4px 0; color: var(--text-dim); }
+    .meta-row span:last-child { color: var(--text-main); font-family: monospace; }
+
+    /* Bottom Left Telemetry */
+    #bottom-left { bottom: 24px; left: 24px; width: 280px; }
+    .panel-title { font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--gold); margin-bottom: 10px; border-bottom: 1px solid rgba(245,166,35,0.2); padding-bottom: 6px; }
+
+    /* Bottom Right Inspector */
+    #bottom-right { bottom: 24px; right: 24px; width: 310px; transition: opacity 0.3s, transform 0.3s; }
+    .meta-row > span:first-child:not(:last-child) { white-space:nowrap; flex-shrink:0; margin-right:8px; }
+    .meta-row > span:last-child:not(:first-child) { text-align:right; }
+    i.info { display:inline-flex; align-items:center; justify-content:center; width:13px; height:13px; margin-left:5px; border-radius:50%; border:1px solid rgba(255,210,125,.55); color:var(--gold-bright); font:italic 600 9px Georgia,serif; cursor:help; vertical-align:middle; opacity:.65; transition:opacity .2s, background .2s; user-select:none; -webkit-tap-highlight-color:transparent; }
+    i.info:hover, i.info.open { opacity:1; background:rgba(255,210,125,.15); }
+    #tip { position:fixed; z-index:50; max-width:260px; padding:8px 11px; font:12px/1.4 'Segoe UI',system-ui,sans-serif; color:#f5e6c4; background:rgba(18,13,6,.88); border:1px solid rgba(255,210,125,.4); border-radius:8px; box-shadow:0 6px 24px rgba(0,0,0,.5),0 0 12px rgba(245,166,35,.15); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); pointer-events:none; opacity:0; transition:opacity .15s; }
+    #tip.show { opacity:1; }
+    .tx-hash { font-family: monospace; font-size: 11px; color: var(--gold-bright); word-break: break-all; margin: 6px 0; background: rgba(245,166,35,0.08); padding: 6px; border-radius: 4px; }
+    .btn-action {
+      margin-top: 10px; width: 100%; padding: 8px 12px;
+      background: linear-gradient(135deg, rgba(245,166,35,0.25), rgba(212,115,10,0.4));
+      border: 1px solid var(--gold); color: var(--gold-bright);
+      font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+      cursor: pointer; border-radius: 4px; transition: all 0.2s;
+    }
+    .btn-action:hover { background: var(--gold); color: #000; box-shadow: 0 0 15px var(--gold); }
+
+    /* Bottom Center Navigation */
+    #bottom-center {
+      bottom: 24px; left: 50%; transform: translateX(-50%);
+      display: flex; flex-direction: column; gap: 10px; width: 520px; max-width: 90vw;
+    }
+    .nav-controls { display: flex; gap: 8px; align-items: center; }
+    .nav-controls input {
+      flex: 1; background: rgba(0,0,0,0.5); border: 1px solid var(--border-gold);
+      color: var(--gold-bright); padding: 8px 12px; border-radius: 4px; font-family: monospace; font-size: 13px; outline: none;
+    }
+    .nav-controls input:focus { border-color: var(--gold-bright); box-shadow: 0 0 8px rgba(245,166,35,0.3); }
+    .nav-btn {
+      background: rgba(245,166,35,0.12); border: 1px solid var(--border-gold);
+      color: var(--text-main); padding: 8px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; transition: 0.2s;
+    }
+    .nav-btn:hover, .nav-btn.active { background: var(--gold); color: #000; font-weight: 600; }
+
+    /* Floating 3D Labels */
+    .block-label {
+      position: absolute; z-index: 5; pointer-events: none;
+      font-family: monospace; font-size: 14px; color: var(--gold-bright);
+      text-shadow: 0 0 10px rgba(245,166,35,0.8), 0 2px 4px #000;
+      transform: translate(-50%, -100%);
+      transition: opacity 0.2s;
+    }
+    .block-label .sub { font-size: 10px; color: var(--text-dim); display: block; text-align: center; }
+
+    #status-badge {
+      position: absolute; top: 24px; right: 24px; z-index: 10;
+      font-size: 11px; font-family: monospace; padding: 6px 12px;
+      border-radius: 20px; background: rgba(20, 15, 10, 0.8);
+      border: 1px solid var(--border-gold); color: var(--gold-bright);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #2ecc71; box-shadow: 0 0 8px #2ecc71; }
+    .dot.loading { background: #f39c12; box-shadow: 0 0 8px #f39c12; animation: pulse 1s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    #hint {
+      position: absolute; top: 70px; right: 24px; z-index: 10;
+      font-size: 11px; color: var(--text-dim); text-align: right; pointer-events: none;
+    }
+    #canvas-container canvas { touch-action: none; }
+    .nav-btn, .btn-action { touch-action: manipulation; }
+    @media (max-width: 1100px) {
+      #top-left { min-width: 0; padding: 10px 12px; }
+      #top-left h1 { font-size: 17px; }
+      #bottom-left { display: none; }
+      #bottom-right { width: 250px; bottom: 150px; padding: 10px 12px; }
+      #bottom-center { width: 96vw; bottom: 10px; padding: 10px; }
+      .nav-btn { padding: 10px 10px; }
+    }
+    @media (max-width: 700px) { #bottom-right { left: 8px; right: 8px; width: auto; bottom: 170px; } }
+    #loader { position:absolute; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; pointer-events:none; font-family:monospace; color:var(--gold-bright); letter-spacing:3px; font-size:13px; text-shadow:0 0 12px rgba(245,166,35,.8); transition:opacity 1.2s; }
+    #insp-insc img { max-width:100%; max-height:120px; display:block; margin-top:4px; image-rendering:pixelated; border:1px solid var(--border-gold); }
+    #insp-insc a { color:var(--gold-bright); }
+    #fps { position:absolute; bottom:4px; right:6px; z-index:11; font:10px monospace; color:var(--text-dim); pointer-events:none; }
+  
+    #ov-labels { position:absolute; inset:0; pointer-events:none; z-index:4; overflow:hidden; }
+    .ov-mark { position:absolute; left:0; top:0; font:10px/1.25 monospace; color:#f2d684; background:rgba(12,8,3,.72); border:1px solid rgba(242,180,80,.35); border-left:2px solid #f5a623; padding:3px 7px; white-space:nowrap; transition:opacity .4s; cursor:pointer; letter-spacing:.04em; }
+    .ov-mark b { color:#ffd27a; } .ov-mark span { display:block; opacity:.6; font-size:9px; }
+    #ov-bar { position:absolute; left:50%; transform:translateX(-50%); top:52px; width:min(640px,60vw); z-index:12; text-align:center; font:10px/1.4 monospace; color:var(--text-dim); }
+    #ov-legend { background:rgba(10,7,3,.55); border:1px solid rgba(242,180,80,.25); border-radius:6px; padding:5px 10px; }
+    #ov-legend b { color:var(--gold-bright); letter-spacing:.12em; } #ov-legend .live { color:#ff7a1a; animation:pulse 1.6s infinite; }
+    #ov-scrub { width:100%; accent-color:#f5a623; margin-top:4px; }
+    #ov-scrub-label { display:none; color:var(--gold-bright); } #ov-status { color:var(--gold-bright); }
+    #ov-toast { position:absolute; left:50%; transform:translateX(-50%); top:110px; z-index:13; font:12px monospace; color:#ffd27a; background:rgba(40,18,2,.8); border:1px solid #f5a623; padding:6px 14px; border-radius:16px; opacity:0; transition:opacity .8s; pointer-events:none; }
+    #ov-hint { display:none; position:absolute; left:50%; top:46%; transform:translate(-50%,-50%); z-index:12; pointer-events:none; font:12px monospace; color:#f2d684; letter-spacing:.1em; text-shadow:0 0 10px #000; }
+    @media (max-width: 700px) { #ov-bar { top:auto; bottom:auto; top:150px; width:94vw; } #ov-legend .l2 { display:none; } #sound-hint { top:auto !important; bottom:300px; } }
+  
+    #ov-hint { top:auto; bottom:250px; background:rgba(10,7,3,.6); padding:5px 12px; border-radius:14px; }
+    #panel-toggle { display:none; position:absolute; z-index:30; left:8px; top:8px; font:11px monospace; color:#ffd27a; background:rgba(20,12,4,.85); border:1px solid #f5a623; border-radius:14px; padding:7px 12px; touch-action:manipulation; }
+    @media (max-width: 700px) {
+      #panel-toggle { display:block; }
+      #top-left { transform:scale(.8); transform-origin:top left; }
+      #bottom-center { padding:6px; } #bottom-center .preset-row, #bottom-center p, #bottom-center small { display:none; }
+      #ov-hint { bottom:178px; white-space:normal; width:86vw; text-align:center; font-size:11px; }
+      body.pc #top-left, body.pc #bottom-right, body.pc #hint, body.pc #bottom-center > .nav-controls:nth-child(2) { display:none; }
+      #ov-bar { top:110px; }
+    }
+      #sig { position:fixed; left:50%; bottom:5px; transform:translateX(-50%); z-index:40; pointer-events:none; user-select:none; font:10px/1 'JetBrains Mono', ui-monospace, monospace; letter-spacing:.12em; color:#f5a623; opacity:.38; white-space:nowrap; }
+    @media (max-width: 600px) { #bottom-center { bottom: 20px !important; } #sig { bottom:4px; font-size:10px; opacity:.55; } }
+      #bottom-center > .nav-controls:first-child { min-width:0; }
+    #bottom-center > .nav-controls:first-child > * { min-width:0; flex:0 1 auto; }
+    #bottom-center > .nav-controls:first-child input { flex:1 1 0; width:0; min-width:60px; }
+    @media (max-width: 600px) { #bottom-center > .nav-controls:first-child { gap:6px; } #bottom-center > .nav-controls:first-child .nav-btn { padding-left:8px; padding-right:8px; } }
+    #bottom-center > .nav-controls:nth-child(2) { flex-wrap:wrap; gap:6px; }
+    #bottom-center > .nav-controls:nth-child(2) > div { flex:1 1 auto; min-width:0; }
+    #bottom-center > .nav-controls:nth-child(2) .nav-btn { flex:1 1 0; min-width:0; padding-left:6px; padding-right:6px; white-space:normal; }
+
+    #top-left, #bottom-left, #bottom-right {
+      transition: transform 1.35s ease;
+    }
+    @media (hover:hover) and (pointer:fine) {
+      body.chrome-away #top-left:not(:hover),
+      body.chrome-away #bottom-left:not(:hover) {
+        transform: translateX(calc(-100% - 12px));
+      }
+      body.chrome-away #bottom-right:not(:hover) {
+        transform: translateX(calc(100% + 12px));
+      }
+    }
+    @media (hover:hover) and (pointer:fine) and (max-width: 700px) {
+      body.chrome-away #top-left:not(:hover) {
+        transform: scale(.8) translateX(calc(-100% - 12px));
+      }
+    }
+    /* v8 drawer dock */
+    #bottom-center.dock { bottom:0 !important; padding-top:0 !important; border-bottom-left-radius:0; border-bottom-right-radius:0;
+      transform:translateX(-50%) translateY(calc(100% - 26px)); transition:transform 1.35s ease; will-change:transform; }
+    #bottom-center.dock.open { transform:translateX(-50%) translateY(0); }
+    @media (hover:hover) and (pointer:fine) { #bottom-center.dock:hover { transform:translateX(-50%) translateY(0); } }
+    #dock-handle { order:-1; display:flex; align-items:center; justify-content:center; gap:8px; height:26px; margin:0 auto -4px; padding:0 14px;
+      background:none; border:none; color:#f5a623; font:11px 'JetBrains Mono', ui-monospace, monospace; letter-spacing:.12em; cursor:pointer; touch-action:manipulation; }
+    #dock-handle::before { content:''; width:36px; height:4px; border-radius:2px; background:#f5a623; opacity:.8; }
+    #bottom-center.dock.open #dock-handle .arr, #bottom-center.dock:hover #dock-handle .arr { display:inline-block; transform:rotate(180deg); }
+    #sig { bottom:30px !important; }
+  </style>
+</head>
+<body class="pc">
+
+  <div id="canvas-container"></div>
+  <div id="sound-hint" style="position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:20;pointer-events:none;font-size:12px;letter-spacing:.08em;color:#f2d684;background:rgba(10,8,4,.6);border:1px solid rgba(242,214,132,.35);border-radius:16px;padding:6px 14px;transition:opacity 1.2s">♪ Tap anywhere to start sound</div>
+  <button id="panel-toggle" onclick="document.body.classList.toggle('pc');this.textContent=document.body.classList.contains('pc')?'☰ Show panels':'✕ Hide panels'">☰ Show panels</button><div id="ov-labels"></div><div id="ov-toast"></div><div id="ov-hint">Click any part of the spiral – or type a block height – to fly in</div>
+  <div id="ov-bar"><div id="ov-legend">…</div><input type="range" id="ov-scrub" min="0" max="1" value="0" title="Drag to fly along the whole chain (real data for every block)" aria-label="Chain position"><div id="ov-scrub-label"></div><div id="ov-status"></div></div>
+  <div id="loader">LOADING REAL BITCOIN DATA…</div>
+  <div id="fps"></div>
+
+  <!-- Floating Labels Container -->
+  <div id="labels-container"></div>
+  <div id="micro-note" class="panel" style="display:none; top:110px; right:24px; max-width:340px; font-size:12px; color:var(--gold-bright);"></div>
+
+  <div id="status-badge">
+    <div class="dot" id="status-dot"></div>
+    <span id="status-text">MEMPOOL.SPACE API: READY</span>
+  </div>
+  <div id="hint">
+    Tap / click a parcel to slide out its 3D drawer<br>
+    Button bottom right = transaction anatomy (visualization)<br>Color &amp; glow = real fee rate (sat/vB)<br>← / → keys or swipe = fly along the chain
+  </div>
+
+  <!-- Top Left -->
+  <div class="panel" id="top-left">
+    <h1 id="ui-block-title">BLOCK #…</h1>
+    <div class="subtitle" id="ui-bitmap-name">…</div>
+    <div class="meta-row"><span>Transactions:</span><span id="ui-tx-count">…</span></div>
+    <div class="meta-row"><span>Size:</span><span id="ui-size">…</span></div>
+    <div class="meta-row"><span>Total Fees:</span><span id="ui-fees">…</span></div>
+    <div class="meta-row"><span>Mined:</span><span id="ui-date">…</span></div>
+  </div>
+
+  <!-- Bottom Left Telemetry -->
+  <div class="panel" id="bottom-left">
+    <div class="panel-title">District Telemetry</div>
+    <div class="meta-row"><span>ADDRESS:</span><span id="tel-addr">…</span></div>
+    <div class="meta-row"><span>MERKLE ROOT:</span><span id="tel-merkle">…</span></div>
+    <div class="meta-row"><span>DIFFICULTY:</span><span id="tel-diff">…</span></div>
+    <div class="meta-row"><span>MEDIAN FEE:</span><span id="tel-medfee">…</span></div>
+    <div class="meta-row"><span>VIEW MODE:</span><span id="tel-mode" style="color:var(--gold-bright)">DISTRICT GALLERY</span></div>
+  </div>
+
+  <!-- Bottom Center Navigation -->
+  <div class="panel dock open" id="bottom-center">
+    <div class="nav-controls">
+      <button class="nav-btn" id="btn-prev" title="Previous block – glides along the chain (← key, or swipe right on touch)">◀ Prev</button>
+      <input type="text" id="input-block" value="" placeholder="Block height (e.g. 100000, 767779, 840000)...">
+      <button class="nav-btn" id="btn-go">Load Block</button>
+      <button class="nav-btn" id="btn-next" title="Next block – glides along the chain (→ key, or swipe left on touch)">Next ▶</button>
+    </div>
+    <div class="nav-controls" style="justify-content: space-between;">
+      <div style="display:flex; gap:6px;">
+        <button class="nav-btn" onclick="(window.__ov && __ov.ready ? __ov.go(100000) : loadBlockSequence(100000))">#100,000 (2011)</button>
+        <button class="nav-btn" onclick="(window.__ov && __ov.ready ? __ov.go(777777) : loadBlockSequence(777777))" title="Feb 2023 block: the first 600 loaded transactions include ~88 real image inscriptions (PNG/WebP/SVG/JPEG) and ~19 text inscriptions">#777,777 (Inscriptions)</button>
+        <button class="nav-btn" onclick="(window.__ov && __ov.ready ? __ov.go(840000) : loadBlockSequence(840000))">#840,000 (Halving)</button>
+      </div>
+      <div style="display:flex; gap:6px;"><button class="nav-btn" id="btn-copy" title="Copy a link that opens this block (URL ending in #height)">🔗 Copy link</button>
+      <button class="nav-btn" id="btn-reset-cam">Reset Camera</button></div>
+    </div>
+    <div class="nav-controls" style="gap:6px;">
+        <button class="nav-btn" id="btn-sound" style="flex:1" title="Sound generated from real block data">♪ Sound: off</button>
+        <button class="nav-btn" id="btn-play" style="flex:1" title="Plays the high-fee transactions">▶ Play the block</button>
+        <button class="nav-btn" id="btn-center-block" style="flex:1" title="Frame the current working block in the center of the view">Center block</button>
+      </div>
+      <div style="font-size:10px;opacity:.6;text-align:center;margin-top:-4px;line-height:1.3">Sound is derived from real data: pitch = fee rate · length = vsize · drone density / brightness = tx count / median fee</div>
+  </div>
+
+  <!-- Bottom Right Parcel Inspector -->
+  <div class="panel" id="bottom-right">
+    <div class="panel-title" id="insp-header">Parcel Inspector</div>
+    <div class="meta-row"><span>PARCEL ID:</span><span id="insp-id" style="color:var(--gold-bright)">…</span></div>
+    <div class="meta-row"><span>TYPE:</span><span id="insp-type">…</span></div>
+    <div class="meta-row"><span>VALUE:</span><span id="insp-val">…</span></div>
+    <div class="meta-row"><span>VIRTUAL SIZE:</span><span id="insp-vsize">…</span></div>
+    <div class="meta-row"><span>FEE:</span><span id="insp-fee">…</span></div>
+    <div class="meta-row"><span>FEE RATE:</span><span id="insp-feerate">…</span></div>
+    <div style="position:relative"><div class="tx-hash" id="insp-txid" style="padding-right:22px">TXID: …</div><i class="info" data-tip="Transaction ID – the unique hash of this transaction. Click it to open the transaction on mempool.space." style="position:absolute;right:5px;top:6px;margin:0">i</i></div>
+    <div class="meta-row" style="font-size:10px"><span id="insp-note">Tap / click a parcel</span></div>
+    <div id="insp-insc" style="display:none;margin-top:6px;font-size:11px"></div>
+    <button class="btn-action" id="btn-micro-zoom">Transaction Anatomy (visualization)</button>
+  </div>
+
+  <!-- Three.js & Postprocessing via CDN -->
+    <script type="importmap">
+    { "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    // ================== CONFIG ==================
+    const API = 'https://mempool.space/api';
+    const NA = 'data unavailable';
+    const CENTER_TXS = 600;      // real txs for the middle block
+    const NEIGHBOUR_TXS = 150;   // real txs for neighbours
+    const CUBE = 10.5;
+    const isTouch = matchMedia('(pointer: coarse)').matches;
+
+    // ================== RENDERER / SCENE ==================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x030201, 0.0105);
+    const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 2e6);
+    camera.position.set(60, 55, 190);
+    const renderer = new THREE.WebGLRenderer({ antialias: !isTouch, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1 : 1.5));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.appendChild(renderer.domElement);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true; controls.dampingFactor = 0.06;
+    controls.maxDistance = 110; controls.minDistance = 3; controls.enabled = false;
+
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth / 2, innerHeight / 2), 0.32, 0.4, 0.9); { const bs = bloom.setSize.bind(bloom); bloom.setSize = (w, h) => bs(Math.round(w / 2), Math.round(h / 2)); }
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+
+    scene.add(new THREE.AmbientLight(0xffd9a0, 0.25));
+    const key = new THREE.DirectionalLight(0xffb85c, 2.6); key.position.set(30, 40, 35); scene.add(key);
+    const rim = new THREE.DirectionalLight(0xff6a1a, 1.6); rim.position.set(-35, -10, -30); scene.add(rim);
+    const fillL = new THREE.PointLight(0xffa040, 40, 60, 2); fillL.position.set(0, 6, 16); scene.add(fillL);
+
+    // ================== WEATHERED METAL TEXTURES ==================
+    function weatheredCanvas(size, mode) {
+      const c = document.createElement('canvas'); c.width = c.height = size;
+      const g = c.getContext('2d');
+      const img = g.createImageData(size, size);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const v = mode === 'rough' ? 110 + Math.random() * 70 : 225 + Math.random() * 30;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+      // grime / oxidation blotches
+      for (let i = 0; i < 26; i++) {
+        const x = Math.random() * size, y = Math.random() * size, r = 10 + Math.random() * size * 0.18;
+        const grd = g.createRadialGradient(x, y, 0, x, y, r);
+        const a = mode === 'rough' ? 0.3 : 0.16;
+        grd.addColorStop(0, mode === 'rough' ? `rgba(255,255,255,${a})` : `rgba(60,35,15,${a})`);
+        grd.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = grd; g.fillRect(0, 0, size, size);
+      }
+      // fine scratches
+      g.lineWidth = 1;
+      for (let i = 0; i < 140; i++) {
+        g.strokeStyle = mode === 'rough' ? `rgba(30,30,30,${0.25 + Math.random() * 0.4})` : `rgba(255,245,220,${0.1 + Math.random() * 0.25})`;
+        const x = Math.random() * size, y = Math.random() * size, a = Math.random() * Math.PI, l = 8 + Math.random() * 60;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      if (mode === 'albedo') t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+    const texAlbedo = weatheredCanvas(256, 'albedo');
+    const texRough = weatheredCanvas(256, 'rough');
+
+    const parcelGeo = new THREE.BoxGeometry(1, 1, 1);
+    function makeMetal(emissive = 0x000000, emissiveIntensity = 0) {
+      return new THREE.MeshStandardMaterial({
+        color: 0xffffff, map: texAlbedo, roughnessMap: texRough, bumpMap: texRough, bumpScale: 0.25,
+        metalness: 0.88, roughness: 0.5, envMapIntensity: 1.25, emissive, emissiveIntensity
+      });
+    }
+
+    // ================== STARFIELD + DUST ==================
+    (function stars() {
+      const n = isTouch ? 1800 : 3200, pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        pos[i * 3] = (Math.random() - 0.5) * 320; pos[i * 3 + 1] = (Math.random() - 0.5) * 200; pos[i * 3 + 2] = (Math.random() - 0.5) * 260 - 30;
+        const k = 0.4 + Math.random() * 0.6; col[i * 3] = k; col[i * 3 + 1] = k * (0.7 + Math.random() * 0.25); col[i * 3 + 2] = k * (0.35 + Math.random() * 0.3);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const s = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.32, vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
+      s.name = 'stars'; scene.add(s);
+    })();
+    const starSystem = scene.getObjectByName('stars');
+
+    // ================== HELPERS ==================
+    const $ = id => document.getElementById(id);
+    const setText = (id, t) => { $(id).textContent = t; };
+    const fmtBtc = sats => (sats / 1e8).toFixed(8);
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    async function getJson(url, tries = 3) {
+      for (let i = 0; i < tries; i++) {
+        const r = await fetch(url).catch(() => null);
+        if (r && r.ok) return r.json();
+        if (r && r.status !== 429 && r.status < 500) throw new Error(`HTTP ${r.status}`);
+        await sleep(800 * (i + 1));
+      }
+      throw new Error('fetch failed ' + url);
+    }
+    async function pool(tasks, n) {
+      const out = new Array(tasks.length); let i = 0;
+      await Promise.all(Array.from({ length: n }, async () => { while (i < tasks.length) { const k = i++; try { out[k] = await tasks[k](); } catch (e) { out[k] = null; } } }));
+      return out;
+    }
+    function hexToAscii(h) { let s = ''; for (let i = 0; i < h.length; i += 2) s += String.fromCharCode(parseInt(h.substr(i, 2), 16)); return s; }
+
+    // Ordinals envelope: OP_FALSE OP_IF PUSH3 "ord" <tag/value pushes> OP_0 <body pushes> OP_ENDIF
+    // Parsed directly from the real witness bytes (no ordinals.com needed).
+    function hexToBytes(h) { const u = new Uint8Array(h.length >> 1); for (let i = 0; i < u.length; i++) u[i] = parseInt(h.substr(i * 2, 2), 16); return u; }
+    function parseEnvelope(hex) {
+      let k = hex.indexOf('0063036f7264');
+      while (k >= 0 && k % 2) k = hex.indexOf('0063036f7264', k + 1);
+      if (k < 0) return null;
+      const b = hexToBytes(hex.slice(k + 12)); const pushes = []; let i = 0, ok = false;
+      while (i < b.length) {
+        const op = b[i++]; let n;
+        if (op === 0x68) { ok = true; break; }
+        if (op === 0) { pushes.push(new Uint8Array(0)); continue; }
+        if (op <= 0x4b) n = op;
+        else if (op === 0x4c) { n = b[i]; i += 1; }
+        else if (op === 0x4d) { n = b[i] | (b[i + 1] << 8); i += 2; }
+        else if (op === 0x4e) { n = (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16)) + b[i + 3] * 16777216; i += 4; }
+        else if (op >= 0x51 && op <= 0x60) { pushes.push(new Uint8Array([op - 0x50])); continue; }
+        else return { contentType: null, body: null, encoding: null, malformed: true };
+        if (i + n > b.length) return { contentType: null, body: null, encoding: null, malformed: true };
+        pushes.push(b.subarray(i, i + n)); i += n;
+      }
+      let contentType = null, encoding = null, body = null;
+      for (let j = 0; j < pushes.length; j += 2) {
+        const tag = pushes[j];
+        if (tag.length === 0) {           // OP_0 => body follows
+          const parts = pushes.slice(j + 1), len = parts.reduce((a, x) => a + x.length, 0);
+          body = new Uint8Array(len); let o = 0; for (const x of parts) { body.set(x, o); o += x.length; }
+          break;
+        }
+        const val = pushes[j + 1]; if (!val) break;
+        if (tag.length === 1 && tag[0] === 1) contentType = new TextDecoder('latin1').decode(val);
+        if (tag.length === 1 && tag[0] === 9) encoding = new TextDecoder('latin1').decode(val);
+      }
+      return { contentType, body, encoding, malformed: !ok };
+    }
+    function detectInscription(tx) {
+      for (const vin of tx.vin) for (const w of (vin.witness || [])) {
+        const env = parseEnvelope(w);
+        if (env) return { id: tx.txid + 'i0', ...env, size: env.body ? env.body.length : 0 };
+      }
+      return null;
+    }
+    const IMG_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml', 'image/avif'];
+    function inscKind(ins) {
+      if (!ins || !ins.body || ins.encoding) return 'none';
+      const ct = (ins.contentType || '').split(';')[0].trim().toLowerCase();
+      if (IMG_TYPES.includes(ct)) return 'image';
+      if (ct.startsWith('text/plain') || ct === 'application/json' || ct === 'text/markdown') return 'text';
+      return 'none';
+    }
+    function inscLabel(ins) { return `Inscription (${ins.contentType || 'unknown type'}, ${ins.size.toLocaleString('en-US')} bytes)`; }
+
+    // ================== DATA ==================
+    const blockCache = new Map();
+    async function fetchBlock(height, maxTxs) {
+      const ck = height + ':' + maxTxs;
+      if (blockCache.has(ck)) return blockCache.get(ck);
+      try {
+        const hr = await fetch(`${API}/block-height/${height}`);
+        if (!hr.ok) throw new Error('block not found');
+        const hash = (await hr.text()).trim();
+        const info = await getJson(`${API}/v1/block/${hash}`);
+        const pages = Math.min(Math.ceil(maxTxs / 25), Math.ceil(info.tx_count / 25));
+        const res = await pool(Array.from({ length: pages }, (_, p) => () => getJson(`${API}/block/${hash}/txs/${p * 25}`)), 4);
+        const raw = [];
+        for (const r of res) { if (!r) break; raw.push(...r); }  // keep only the contiguous, verified prefix
+        const transactions = raw.map((tx, idx) => {
+          const outSats = tx.vout.reduce((a, o) => a + (o.value || 0), 0);
+          const vsize = Math.ceil((tx.weight || tx.size * 4) / 4);
+          const isCoinbase = idx === 0;
+          const fee = isCoinbase ? 0 : (typeof tx.fee === 'number' ? tx.fee : null);
+          const hasWitness = tx.vin.some(v => v.witness && v.witness.length);
+          return {
+            txIndex: idx, txid: tx.txid, isCoinbase, vsize, fee,
+            feeRate: (!isCoinbase && fee !== null && vsize) ? fee / vsize : null,
+            outSats, vinCount: tx.vin.length, voutCount: tx.vout.length,
+            vouts: tx.vout.map(v => v.value || 0), hasWitness,
+            inscription: isCoinbase ? null : detectInscription(tx)
+          };
+        });
+        const ex = info.extras || {};
+        const d = {
+          ok: true, height: info.height, hash, tx_count: info.tx_count, size: info.size, timestamp: info.timestamp,
+          difficulty: info.difficulty, merkle_root: info.merkle_root,
+          fees: typeof ex.totalFees === 'number' ? fmtBtc(ex.totalFees) + ' BTC' : NA,
+          medianFee: typeof ex.medianFee === 'number' ? ex.medianFee.toFixed(1) + ' sat/vB' : NA,
+          transactions
+        };
+        if (transactions.length) blockCache.set(ck, d);
+        return d;
+      } catch (e) {
+        console.warn('mempool.space:', height, e.message);
+        return { ok: false, height, transactions: [] };
+      }
+    }
+
+    // ================== LAYOUT ==================
+    function mondrian(items, x, y, w, h) {
+      const out = [];
+      (function rec(list, rx, ry, rw, rh) {
+        if (!list.length) return;
+        if (list.length === 1) { out.push({ it: list[0], x: rx, y: ry, w: rw, h: rh }); return; }
+        const tot = list.reduce((a, b) => a + b.w, 0);
+        let acc = 0, s = 1;
+        for (let i = 0; i < list.length; i++) { acc += list[i].w; if (acc >= tot / 2) { s = Math.max(1, i + 1); break; } }
+        if (s >= list.length) s = list.length - 1;
+        const L = list.slice(0, s), R = list.slice(s), r = L.reduce((a, b) => a + b.w, 0) / tot;
+        if (rw >= rh) { rec(L, rx, ry, rw * r, rh); rec(R, rx + rw * r, ry, rw * (1 - r), rh); }
+        else { rec(L, rx, ry, rw, rh * r); rec(R, rx, ry + rh * r, rw, rh * (1 - r)); }
+      })(items, x, y, w, h);
+      return out;
+    }
+
+    // multi-tone weathered gold palette, indexed by fee-rate percentile inside the block
+    const PALETTE = [0x8a6420, 0xa87c2a, 0xc49a38, 0xd8b04a, 0xe8c662, 0xf2d684].map(c => new THREE.Color(c));
+    function paletteAt(t) {
+      const f = Math.min(0.9999, Math.max(0, t)) * (PALETTE.length - 1), i = Math.floor(f);
+      return PALETTE[i].clone().lerp(PALETTE[i + 1], f - i);
+    }
+
+    const FACES = [
+      [0, 0, 0], [0, Math.PI, 0], [-Math.PI / 2, 0, 0], [Math.PI / 2, 0, 0], [0, Math.PI / 2, 0], [0, -Math.PI / 2, 0]
+    ].map(r => {
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...r));
+      const n = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+      return { q, n };
+    });
+
+    // ================== BLOCK BUILD ==================
+    const blockGroups = [];
+    const pickables = [];
+    const hotMaterials = [];
+    const labelsContainer = $('labels-container');
+
+    const SPACING = 17, FAR_Z = -90;
+    let anchor = 777777;                    // block height that sits at world x = 0
+    const groupsByH = new Map();
+    const xOf = h => (h - anchor) * SPACING;
+    function buildBlock(bd, isCenter, startZ) {
+      const group = new THREE.Group();
+      const tz = isCenter ? 0 : -4;
+      group.position.set(xOf(bd.height), 0, startZ ?? tz);
+      group.userData = { bd, isCenter, h: bd.height, tz, ts: 1 };
+      if (startZ !== undefined) group.scale.setScalar(0.4);
+      const core = new THREE.Mesh(new THREE.BoxGeometry(CUBE * 0.955, CUBE * 0.955, CUBE * 0.955),
+        new THREE.MeshBasicMaterial({ color: bd.ok ? (isCenter ? 0x7a4a08 : 0x3a2406) : 0x1a1208 }));
+      group.add(core);
+
+      const txs = bd.transactions;
+      if (txs.length) {
+        // fee-rate percentile rank (coinbase gets top tone)
+        const rated = txs.filter(t => t.feeRate !== null).map(t => t.feeRate).sort((a, b) => a - b);
+        const pct = fr => { if (fr === null || !rated.length) return 0.5; let lo = 0, hi = rated.length; while (lo < hi) { const m = (lo + hi) >> 1; if (rated[m] < fr) lo = m + 1; else hi = m; } return lo / rated.length; };
+        const hotCut = rated.length ? rated[Math.floor(rated.length * 0.92)] : Infinity;
+
+        const perFace = FACES.map(() => []);
+        if (txs.length <= 12) FACES.forEach((_, i) => perFace[i] = txs.slice());
+        else txs.forEach((t, i) => perFace[i % 6].push(t));
+
+        const cells = [];
+        perFace.forEach((list, fIdx) => {
+          // compressed size scale: sqrt(vsize) -> dense mosaic, no single tx swallows a face
+          const items = list.map(t => ({ t, w: Math.pow(Math.max(60, t.vsize), 0.4) }));
+          mondrian(items, -CUBE / 2, -CUBE / 2, CUBE, CUBE).forEach(c => cells.push({ ...c, fIdx }));
+        });
+
+        const normal = [], hot = [];
+        cells.forEach(c => (c.it.t.isCoinbase || (c.it.t.feeRate !== null && c.it.t.feeRate >= hotCut) ? hot : normal).push(c));
+
+        const mk = (list, mat) => {
+          if (!list.length) return;
+          const im = new THREE.InstancedMesh(parcelGeo, mat, list.length);
+          im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          const m = new THREE.Matrix4(), p = new THREE.Vector3(), s = new THREE.Vector3();
+          const gap = txs.length <= 12 ? 0.16 : 0.07;
+          im.userData.parcels = list.map((c, i) => {
+            const t = c.it.t, face = FACES[c.fIdx];
+            const tone = t.isCoinbase ? 0.97 : pct(t.feeRate);
+            const depth = 0.3 + tone * 0.95;                 // depth relief from fee rate
+            const w = Math.max(0.06, c.w - gap), h = Math.max(0.06, c.h - gap);
+            p.set(c.x + c.w / 2, c.y + c.h / 2, CUBE / 2 + depth / 2 - 0.25).applyQuaternion(face.q);
+            s.set(w, h, depth);
+            m.compose(p, face.q, s); im.setMatrixAt(i, m);
+            const jitter = 0.9 + (parseInt(t.txid.slice(0, 2), 16) / 255) * 0.22;   // tiny per-tx variation (from txid)
+            const col = paletteAt(tone).multiplyScalar(jitter * (isCenter ? 1 : 0.5));
+            im.setColorAt(i, col);
+            return { t, pos: p.clone(), q: face.q.clone(), n: face.n.clone(), scale: s.clone(), color: col, bd };
+          });
+          im.instanceColor.needsUpdate = true;
+          group.add(im); pickables.push(im);
+        };
+        mk(normal, makeMetal());
+        if (hot.length) {
+          const hm = makeMetal(0xff6a00, isCenter ? 0.35 : 0.08);
+          hm.userData.base = isCenter ? 0.14 : 0.04;
+          hotMaterials.push(hm); mk(hot, hm);
+        }
+      }
+
+      const lab = document.createElement('div');
+      lab.className = 'block-label';
+      lab.innerHTML = bd.ok ? `${bd.height}.bitmap<span class="sub">${bd.tx_count.toLocaleString('en-US')} TXs · showing ${txs.length}</span>`
+                            : `${bd.height}.bitmap<span class="sub">${NA}</span>`;
+      labelsContainer.appendChild(lab);
+      group.userData.labelEl = lab;
+      if (isMicro) { group.visible = false; lab.style.display = 'none'; }
+      scene.add(group); blockGroups.push(group); groupsByH.set(bd.height, group);
+      return group;
+    }
+    function disposeGroup(g) {
+      scene.remove(g); g.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && o.geometry !== parcelGeo) o.geometry.dispose(); });
+      g.userData.labelEl && g.userData.labelEl.remove();
+      const k = blockGroups.indexOf(g); if (k >= 0) blockGroups.splice(k, 1);
+      if (groupsByH.get(g.userData.h) === g) groupsByH.delete(g.userData.h);
+      pickables.length = 0; hotMaterials.length = 0;
+      blockGroups.forEach(b => b.traverse(o => { if (o.isInstancedMesh && o.userData.parcels) { pickables.push(o); if (o.material.userData.base !== undefined) hotMaterials.push(o.material); } }));
+    }
+
+    // ================== HOLOGRAM (real inscriptions only) ==================
+    function cardTexture(lines, mono) {
+      const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+      g.fillStyle = 'rgba(10,6,2,0.92)'; g.fillRect(0, 0, 512, 512);
+      g.strokeStyle = '#ffd27d'; g.lineWidth = 6; g.strokeRect(4, 4, 504, 504);
+      g.fillStyle = '#ffe9b8'; g.font = (mono ? '22px monospace' : '26px sans-serif'); g.textBaseline = 'top';
+      let y = 24;
+      for (const raw of lines) {
+        let line = '';
+        for (const ch of raw) { if (g.measureText(line + ch).width > 470) { g.fillText(line, 22, y); y += 30; line = ''; if (y > 470) return finish(); } line += ch; }
+        g.fillText(line, 22, y); y += 30; if (y > 470) break;
+      }
+      function finish() { return new THREE.CanvasTexture(c); }
+      return finish();
+    }
+    let drawer = null, holo = null, beam = null, selected = null;
+    function clearSelection() {
+      if (!selected) return;
+      const { im, i, parcel } = selected;
+      const m = new THREE.Matrix4().compose(parcel.pos, parcel.q, parcel.scale);
+      im.setMatrixAt(i, m); im.instanceMatrix.needsUpdate = true;
+      [drawer, holo, beam].forEach(o => { if (o) { o.parent.remove(o); if (o.geometry !== parcelGeo) o.geometry.dispose(); } });
+      drawer = holo = beam = null; selected = null;
+      $('insp-insc').style.display = 'none';
+    }
+    function select(im, i) {
+      clearSelection();
+      const parcel = im.userData.parcels[i];
+      if (window.__snd) __snd.tap(parcel.t);
+      im.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); im.instanceMatrix.needsUpdate = true;
+      const group = im.parent;
+      const mat = makeMetal(0xff8a1a, 0.9); mat.color.copy(parcel.color).multiplyScalar(1.3);
+      drawer = new THREE.Mesh(parcelGeo, mat);
+      drawer.position.copy(parcel.pos); drawer.quaternion.copy(parcel.q); drawer.scale.copy(parcel.scale);
+      drawer.userData = { slide: 0, target: 1.6 + parcel.scale.z, n: parcel.n, base: parcel.pos.clone() };
+      group.add(drawer);
+      const t = parcel.t, ins = t.inscription;
+      const insEl = $('insp-insc');
+      if (ins) {
+        // hologram ONLY for a real inscription envelope found in the witness
+        const size = 3.2;
+        const hm = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, depthTest: false, toneMapped: false });
+        hm.userData.holo = true;
+        holo = new THREE.Mesh(new THREE.PlaneGeometry(size, size), hm); holo.renderOrder = 999;
+        holo.userData = { anchor: parcel.pos.clone().add(parcel.n.clone().multiplyScalar(5)).add(new THREE.Vector3(0, 2.2, 0)) };
+        holo.position.copy(holo.userData.anchor); group.add(holo);
+        const bg = new THREE.BufferGeometry().setFromPoints([parcel.pos.clone(), holo.userData.anchor.clone()]);
+        beam = new THREE.Line(bg, new THREE.LineBasicMaterial({ color: 0xffc46a, transparent: true, opacity: 0.6 }));
+        group.add(beam);
+        const link = `<a href="https://ordinals.com/inscription/${ins.id}" target="_blank">view on ordinals.com ↗</a>`;
+        const kind = inscKind(ins), myHolo = holo; window.__holoState = 'pending';
+        const fallback = (why) => { if (holo !== myHolo) return; holo.material.map = cardTexture([inscLabel(ins), '', why]); holo.material.needsUpdate = true; window.__holoState = 'card'; };
+        if (kind === 'image') {
+          const ct = ins.contentType.split(';')[0].trim();
+          const url = URL.createObjectURL(new Blob([ins.body], { type: ct }));
+          const img = new Image();
+          img.onload = () => {
+            if (holo !== myHolo) return;
+            const w = img.naturalWidth || 512, h = img.naturalHeight || 512, sc = 512 / Math.max(w, h);
+            const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc));
+            const g = c.getContext('2d'); g.imageSmoothingEnabled = Math.max(w, h) > 64; g.drawImage(img, 0, 0, c.width, c.height);
+            const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = Math.max(w, h) <= 64 ? THREE.NearestFilter : THREE.LinearFilter;
+            holo.scale.set(c.width / 512, c.height / 512, 1);
+            holo.material.map = tex; holo.material.needsUpdate = true; window.__holoState = 'image';
+          };
+          img.onerror = () => fallback('Image could not be decoded by this browser.');
+          img.src = url;
+          insEl.innerHTML = `${inscLabel(ins)} – decoded from the witness: ${link}<img src="${url}" alt="inscription">`;
+        } else if (kind === 'text') {
+          let txt = new TextDecoder('utf-8').decode(ins.body);
+          const short = txt.length > 400 ? txt.slice(0, 400) + '…' : txt;
+          holo.material.map = cardTexture(short.split('\n').slice(0, 14), true); window.__holoState = 'text';
+          const esc = short.slice(0, 160).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+          insEl.innerHTML = `${inscLabel(ins)} – decoded from the witness: ${link}<br><span style="font-family:monospace;white-space:pre-wrap;word-break:break-all">${esc}</span>`;
+        } else {
+          const why = ins.encoding ? `Body is compressed (${ins.encoding}); not displayed here.` : ins.malformed ? 'Envelope incomplete or non-standard; content not displayed.' : 'This content type is not displayed here.';
+          fallback(why);
+          insEl.innerHTML = `${inscLabel(ins)} – ${why} ${link}`;
+        }
+        insEl.style.display = 'block';
+      } else {
+        insEl.innerHTML = 'No inscription in this transaction’s witness – no hologram.';
+        insEl.style.display = 'block';
+      }
+      selected = { im, i, parcel };
+      updateInspector(t, parcel.bd);
+    }
+
+    // ================== UI ==================
+    function txType(t) {
+      if (t.isCoinbase) return 'Coinbase (block reward)';
+      if (t.inscription) return inscLabel(t.inscription);
+      return t.hasWitness ? 'SegWit / Taproot transaction' : 'Legacy transaction';
+    }
+    function updateInspector(t, bd) {
+      setText('insp-id', `${t.txIndex}.${bd.height}.bitmap`);
+      setText('insp-type', `${txType(t)} · ${t.vinCount} input${t.vinCount === 1 ? '' : 's'} / ${t.voutCount} output${t.voutCount === 1 ? '' : 's'}`);
+      setText('insp-val', `${fmtBtc(t.outSats)} BTC (${t.outSats.toLocaleString('en-US')} sats)`);
+      setText('insp-vsize', `${t.vsize.toLocaleString('en-US')} vB`);
+      setText('insp-fee', t.isCoinbase ? '— (coinbase)' : (t.fee === null ? NA : `${t.fee.toLocaleString('en-US')} sats`));
+      setText('insp-feerate', t.isCoinbase ? '— (coinbase)' : (t.feeRate === null ? NA : `${t.feeRate.toFixed(1)} sat/vB`));
+      $('insp-txid').innerHTML = `<a href="https://mempool.space/tx/${t.txid}" target="_blank" style="color:var(--gold-bright)">TXID: ${t.txid}</a>`;
+      setText('insp-note', `Showing the first ${bd.transactions.length} of ${bd.tx_count.toLocaleString('en-US')} transactions in this block`);
+    }
+    function updateMainUI(bd) {
+      setText('ui-block-title', `BLOCK #${bd.height.toLocaleString('en-US')}`);
+      setText('ui-bitmap-name', `${bd.height}.bitmap`); setText('tel-addr', `${bd.height}.bitmap`);
+      if (!bd.ok) {
+        ['ui-tx-count', 'ui-size', 'ui-fees', 'ui-date', 'tel-merkle', 'tel-diff', 'tel-medfee', 'insp-type', 'insp-val', 'insp-vsize', 'insp-fee', 'insp-feerate', 'insp-note'].forEach(id => setText(id, NA));
+        setText('insp-id', '—'); setText('insp-txid', `TXID: ${NA}`); return;
+      }
+      setText('ui-tx-count', bd.tx_count.toLocaleString('en-US'));
+      setText('ui-size', `${(bd.size / 1048576).toFixed(2)} MB`);
+      setText('ui-fees', bd.fees);
+      setText('ui-date', new Date(bd.timestamp * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC');
+      setText('tel-merkle', `${bd.merkle_root.slice(0, 6)}...${bd.merkle_root.slice(-4)}`);
+      setText('tel-diff', bd.difficulty > 1e9 ? `${(bd.difficulty / 1e12).toFixed(2)} T` : Math.round(bd.difficulty).toLocaleString('en-US'));
+      setText('tel-medfee', bd.medianFee);
+      if (bd.transactions.length) updateInspector(bd.transactions[0], bd);
+    }
+    function status(text, loading) { $('status-dot').className = loading ? 'dot loading' : 'dot'; setText('status-text', text); }
+
+    // ================== LOAD ==================
+    let currentCenter = 777777, loadSeq = 0, introDone = false;
+    const fetchMain = x => x < 0 ? Promise.resolve({ ok: false, height: x, transactions: [] }) : fetchBlock(x, CENTER_TXS);
+    const fetchSide = x => x < 0 ? Promise.resolve({ ok: false, height: x, transactions: [] }) : fetchBlock(x, NEIGHBOUR_TXS);
+    function setCenterUI(h) {
+      $('input-block').value = h;
+      document.querySelectorAll('#bottom-center .nav-btn').forEach(b => b.classList.toggle('active', b.textContent.includes(h.toLocaleString('en-US'))));
+      if (location.hash !== '#' + h) history.replaceState(null, '', '#' + h);
+      { const sl = document.getElementById('ov-scrub'); if (sl && window.__ov && !__ov.st.scrub) sl.value = h; }
+    }
+    function centerDone(my, bd) {
+      if (my !== loadSeq) return;
+      if (!window.__warm) { window.__warm = 1; try { const w = new THREE.Mesh(parcelGeo, makeMetal(0xff8a1a, 0.9)); w.frustumCulled = false; scene.add(w); renderer.compile(scene, camera); scene.remove(w); } catch (e) {} }  // precompile the drawer shader so the first tap doesn't stall
+      updateMainUI(bd); if (window.__snd) __snd.block(bd);   // drone crossfades (old bed fades 2.5 s, new one rises 4 s)
+      status(bd.ok ? `REAL ON-CHAIN DATA (#${bd.height}) · ${bd.transactions.length} TX` : `DATA UNAVAILABLE (#${bd.height})`, false);
+      window.__flyState = 'ready';
+    }
+    // promote a block to the center (full 600-tx build) / demote to neighbour, reusing data already in memory
+    function placeAs(bd, isCenter) {
+      const old = groupsByH.get(bd.height);
+      if (old && old.userData.isCenter === isCenter && (isCenter ? old.userData.bd.transactions.length >= bd.transactions.length : true)) return old;
+      const pos = old ? old.position.clone() : null, sc = old ? old.scale.x : 1;
+      if (old) disposeGroup(old);
+      const g = buildBlock(isCenter ? bd : { ...bd, transactions: bd.transactions.slice(0, NEIGHBOUR_TXS) }, isCenter);
+      if (pos) { g.position.z = pos.z; g.scale.setScalar(sc); }
+      return g;
+    }
+    window.loadBlockSequence = async function (h, opts = {}) {
+      h = parseInt(h, 10); if (isNaN(h) || h < 0) return;
+      const from = currentCenter, d = h - from;
+      const first = !groupsByH.size;
+      if (!first && d === 0 && !opts.force) return;
+      if (isMicro) exitMicro(true);
+      clearSelection();
+      const my = ++loadSeq;
+      currentCenter = h; setCenterUI(h);
+      status(`LOADING REAL TRANSACTIONS OF BLOCK #${h}…`, true); window.__flyState = 'loading';
+      if (!first && Math.abs(d) === 1) {
+        // ---- GLIDE along the chain ----
+        const dir = Math.sign(d), dx = d * SPACING;
+        glide = { t0: performance.now(), dur: 1800, fp: camera.position.clone(), ft: controls.target.clone(), tp: camera.position.clone().add(new THREE.Vector3(dx, 0, 0)), tt: controls.target.clone().add(new THREE.Vector3(dx, 0, 0)) };
+        camAnim = null;
+        // far block recedes & fades into the distance; everything else re-targets
+        for (const g of [...blockGroups]) {
+          const off = g.userData.h - h;
+          if (Math.abs(off) > 1) { g.userData.tz = FAR_Z; g.userData.ts = 0.4; g.userData.dying = performance.now() + 1900; }
+          else g.userData.tz = off === 0 ? 0 : -4;
+        }
+        const oldC = groupsByH.get(from); if (oldC) placeAs(oldC.userData.bd, false);
+        // new center: reuse its neighbour mesh during the glide, upgrade when the 600-tx data is in
+        fetchMain(h).then(bd => { if (my !== loadSeq) return; placeAs(bd, true).userData.tz = 0; centerDone(my, bd); });
+        const nh = h + dir;
+        if (!groupsByH.has(nh)) fetchSide(nh).then(bd => {
+          if (Math.abs(nh - currentCenter) > 1 || groupsByH.has(nh)) return;
+          const g = buildBlock(bd, false, FAR_Z); g.userData.tz = -4; g.userData.ts = 1;   // emerges from the distance
+        });
+        return;
+      }
+      // ---- WARP (first load or distant jump) ----
+      // progressive: paint the center first, then add neighbours
+      const bd = await fetchMain(h);
+      if (my !== loadSeq) return;
+      clearSelection();
+      [...blockGroups].forEach(disposeGroup);
+      anchor = h;
+      buildBlock(bd, true);
+      $('loader').style.opacity = 0;
+      if (!introDone) { if (!intro) startIntro(); }
+      else if (!first && !(window.__ov && (__ov.st.flight || __ov.st.entry))) {
+        const dir = Math.sign(d) || 1;
+        glide = { t0: performance.now(), dur: 1300, warp: true, fp: new THREE.Vector3(-dir * 160, 14, 90), ft: new THREE.Vector3(-dir * 60, 0, 0), tp: new THREE.Vector3(0, 5, 44), tt: new THREE.Vector3(0, 0, 0) };
+        camAnim = null;
+      }
+      centerDone(my, bd);
+      [h - 1, h + 1].forEach(nh => fetchSide(nh).then(sb => {
+        if (my !== loadSeq || Math.abs(nh - currentCenter) !== 1 || groupsByH.has(nh)) return;
+        buildBlock(sb, false);
+      }));
+    };
+
+    // ================== CAMERA ==================
+    let intro = null, camAnim = null, glide = null;
+    function startIntro() { intro = { t0: performance.now(), from: camera.position.clone(), to: new THREE.Vector3(0, 5, 44), dur: 5200 }; }
+    function flyTo(pos, target) { camAnim = { pos: pos.clone(), target: target.clone() }; }
+    function centerCurrentBlock() {
+      const h = currentCenter;
+      const g = groupsByH.get(h) || blockGroups.find(x => x.userData.isCenter);
+      const x = g ? g.position.x : xOf(h);
+      intro = null; camAnim = null;
+      glide = { t0: performance.now(), dur: 1400, fp: camera.position.clone(), ft: controls.target.clone(), tp: new THREE.Vector3(x, 5, 44), tt: new THREE.Vector3(x, 0, 0) };
+    }
+    const ease = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+
+    // ================== MICRO VIEW (visualisation) ==================
+    let isMicro = false, micro = null;
+    function enterMicro(t) {
+      if (!t) return;
+      clearSelection();
+      isMicro = true;
+      setText('tel-mode', 'TX ANATOMY (VISUALIZATION)');
+      $('btn-micro-zoom').textContent = '← Back to Block Gallery';
+      $('micro-note').style.display = 'block';
+      setText('micro-note', `Visualization, not real satoshis · ${t.txIndex}.${currentCenter}.bitmap · inputs: ${t.vinCount} · outputs: ${t.voutCount} · ${t.vsize} vB · core = tx size`); $('micro-note').insertAdjacentHTML('beforeend', '<i class="info" data-tip="An artistic view of this transaction, not real satoshis. The central lattice is sized by the real vsize; each cluster around it is one real input or output (output clusters scale with their real BTC value).">i</i>');
+      blockGroups.forEach(g => { g.visible = false; g.userData.labelEl.style.display = 'none'; });
+      micro = new THREE.Group();
+      const pts = [], cols = [];
+      const rnd = (() => { let s = parseInt(t.txid.slice(0, 8), 16) || 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+      // core: cube lattice sized by real vsize
+      const coreN = Math.min(1600, Math.max(120, Math.round(t.vsize / 2)));
+      const side = Math.ceil(Math.cbrt(coreN));
+      for (let i = 0; i < coreN; i++) {
+        const x = i % side, y = Math.floor(i / side) % side, z = Math.floor(i / side / side);
+        pts.push(new THREE.Vector3((x - side / 2) * 0.42, (y - side / 2) * 0.42, (z - side / 2) * 0.42));
+        cols.push(paletteAt(t.hasWitness ? 0.75 + rnd() * 0.25 : 0.45 + rnd() * 0.3));
+      }
+      // inputs: one cluster per real input (left)
+      const nIn = Math.min(t.vinCount, 24);
+      for (let k = 0; k < nIn; k++) {
+        const c = new THREE.Vector3(-9 - rnd() * 2, (k - (nIn - 1) / 2) * 1.3, (rnd() - 0.5) * 3);
+        for (let j = 0; j < 18; j++) { pts.push(c.clone().add(new THREE.Vector3((rnd() - 0.5) * 0.9, (rnd() - 0.5) * 0.9, (rnd() - 0.5) * 0.9))); cols.push(paletteAt(0.2 + rnd() * 0.2)); }
+      }
+      // outputs: one cluster per real output (right), cluster size ~ log10(sats)
+      const outs = t.vouts.slice(0, 24);
+      outs.forEach((v, k) => {
+        const c = new THREE.Vector3(9 + rnd() * 2, (k - (outs.length - 1) / 2) * 1.5, (rnd() - 0.5) * 3);
+        const n = Math.max(4, Math.round(Math.log10(v + 1) * 8));
+        for (let j = 0; j < n; j++) { pts.push(c.clone().add(new THREE.Vector3((rnd() - 0.5) * 1.1, (rnd() - 0.5) * 1.1, (rnd() - 0.5) * 1.1))); cols.push(paletteAt(0.85 + rnd() * 0.15)); }
+      });
+      const vg = new THREE.BoxGeometry(0.3, 0.3, 0.3);
+      const im = new THREE.InstancedMesh(vg, makeMetal(0x552200, 0.25), pts.length);
+      pts.forEach((p, i) => { im.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p.x, p.y, p.z)); im.setColorAt(i, cols[i]); });
+      im.userData.base = pts; im.userData.phase = pts.map(() => rnd() * 6.28);
+      micro.add(im); micro.userData.im = im;
+      if (t.inscription) {
+        const cage = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(side * 0.5, side * 0.5, side * 0.5)), new THREE.LineBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.8 }));
+        micro.add(cage);
+      }
+      scene.add(micro);
+      micro.position.x = xOf(currentCenter); flyTo(new THREE.Vector3(xOf(currentCenter), 2, 22), new THREE.Vector3(xOf(currentCenter), 0, 0));
+    }
+    function exitMicro(noFly) {
+      isMicro = false;
+      setText('tel-mode', 'DISTRICT GALLERY');
+      $('btn-micro-zoom').textContent = 'Transaction Anatomy (visualization)';
+      $('micro-note').style.display = 'none';
+      if (micro) { scene.remove(micro); micro = null; }
+      blockGroups.forEach(g => { g.visible = true; g.userData.labelEl.style.display = 'block'; });
+      if (!noFly) flyTo(new THREE.Vector3(xOf(currentCenter), 5, 44), new THREE.Vector3(xOf(currentCenter), 0, 0));
+    }
+
+    // ================== INPUT ==================
+    const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+    let down = null;
+    addEventListener('pointerdown', e => { if (e.isPrimary) down = { x: e.clientX, y: e.clientY, t: performance.now() }; camAnim = null; if (glide && !e.target.closest('.panel')) glide = null; });
+    addEventListener('pointerup', e => {
+      if (!e.isPrimary || !down || e.target.closest('.panel') || isMicro || intro) return;
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > (e.pointerType === 'touch' ? 10 : 6) || (e.pointerType === 'touch' && performance.now() - down.t > 350)) return;
+      ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+      ray.setFromCamera(ndc, camera);
+      const hit = ray.intersectObjects(pickables, false)[0];
+      if (!hit) { const ph = window.__ov && __ov.pick(e); if (ph !== null && ph !== undefined) __ov.go(ph); return; }
+      { let g = hit.object; while (g && !g.userData.bd) g = g.parent; if (g && !g.userData.isCenter && g.userData.bd && window.__ov && __ov.ready) { __ov.go(g.userData.bd.height); return; } }
+      if (selected && selected.im === hit.object && selected.i === hit.instanceId) { clearSelection(); return; }
+      select(hit.object, hit.instanceId);
+    });
+    $('btn-go').onclick = () => { const v = parseInt($('input-block').value.replace(/\D/g, ''), 10); if (!isNaN(v)) (window.__ov && __ov.ready ? __ov.go(v) : loadBlockSequence(v)); };
+    $('input-block').onkeydown = e => { if (e.key === 'Enter') $('btn-go').click(); };
+    $('btn-prev').onclick = () => { if (!groupsByH.size || currentCenter <= 0) return; loadBlockSequence(currentCenter - 1); };
+    $('btn-next').onclick = () => { if (!groupsByH.size) return; loadBlockSequence(currentCenter + 1); };
+    $('btn-reset-cam').onclick = () => { if (isMicro) exitMicro(); flyTo(new THREE.Vector3(xOf(currentCenter), 5, 44), new THREE.Vector3(xOf(currentCenter), 0, 0)); };
+    // keyboard arrows, swipe, deep link, copy link
+    addEventListener('keydown', e => {
+      if (e.target.closest && e.target.closest('input,textarea')) return;
+      if (e.key === 'ArrowRight') { e.preventDefault(); $('btn-next').click(); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); $('btn-prev').click(); }
+    });
+    let sw = null;
+    addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && e.isPrimary && !e.target.closest('.panel')) sw = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+    addEventListener('pointerup', e => {
+      if (!sw || !e.isPrimary) return; const dx = e.clientX - sw.x, dy = e.clientY - sw.y, dt = performance.now() - sw.t; sw = null;
+      if (dt < 450 && Math.abs(dx) > 90 && Math.abs(dy) < Math.abs(dx) * 0.5 && !isMicro) (dx < 0 ? $('btn-next') : $('btn-prev')).click();
+    });
+    const hashH = () => { const v = parseInt(location.hash.replace(/\D/g, ''), 10); return isNaN(v) ? null : v; };
+    addEventListener('hashchange', () => { const v = hashH(); if (v !== null && v !== currentCenter) loadBlockSequence(v); });
+    $('btn-copy').onclick = async () => {
+      const url = location.href.split('#')[0] + '#' + currentCenter, b = $('btn-copy');
+      try { await navigator.clipboard.writeText(url); b.textContent = 'Copied ✓'; }
+      catch (err) { prompt('Copy this link:', url); }
+      setTimeout(() => b.textContent = '🔗 Copy link', 1600);
+    };
+    $('btn-micro-zoom').onclick = () => {
+      if (isMicro) return exitMicro();
+      const c = blockGroups.find(g => g.userData.isCenter);
+      const t = selected ? selected.parcel.t : (c && c.userData.bd.transactions[0]);
+      if (t) enterMicro(t);
+    };
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+    });
+
+    // ================== LOOP ==================
+    const clock = new THREE.Clock();
+    let frames = 0, fpsT = performance.now();
+    window.__fps = 0;
+    const tmpM = new THREE.Matrix4(), tmpV = new THREE.Vector3();
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+      const nowMs = performance.now();
+      [...blockGroups].forEach(g => {
+        const u = g.userData, i = u.h - currentCenter;
+        if (u.dying && nowMs > u.dying) { disposeGroup(g); return; }
+        g.position.z += (u.tz - g.position.z) * 0.045;
+        const sc = g.scale.x + (u.ts - g.scale.x) * 0.05; g.scale.setScalar(sc);
+        g.position.y = Math.sin(t * 0.5 + u.h * 1.7) * 0.3;
+        g.rotation.y = Math.sin(t * 0.17 + u.h) * 0.1 + (u.isCenter ? 0 : Math.max(-1, Math.min(1, i)) * 0.12);
+        const el = g.userData.labelEl;
+        if (el) {
+          tmpV.copy(g.position).add(new THREE.Vector3(0, 7.4, 0)).project(camera);
+          el.style.left = `${(tmpV.x * 0.5 + 0.5) * innerWidth}px`; el.style.top = `${(-tmpV.y * 0.5 + 0.5) * innerHeight}px`;
+          el.style.opacity = tmpV.z < 1 && !window.__hideLabels && !intro && !(glide && glide.warp) ? String(Math.max(0, Math.min(1, (g.position.z - FAR_Z) / (-4 - FAR_Z)))) : '0';
+        }
+      });
+      // subtle glow pulse on high-fee parcels
+      hotMaterials.forEach((m, i) => { m.emissiveIntensity = m.userData.base * (0.75 + 0.45 * Math.sin(t * 1.6 + i)); });
+      if (drawer) {
+        const d = drawer.userData; d.slide += (d.target - d.slide) * 0.1;
+        drawer.position.copy(d.base).addScaledVector(d.n, d.slide);
+      }
+      if (holo) {
+        holo.material.opacity += (0.92 - holo.material.opacity) * 0.06;
+        holo.position.copy(holo.userData.anchor); holo.position.y += Math.sin(t * 1.4) * 0.15;
+        holo.lookAt(camera.position);
+      }
+      if (micro) {
+        const im = micro.userData.im, b = im.userData.base, ph = im.userData.phase;
+        for (let i = 0; i < b.length; i++) {
+          const p = b[i], f = ph[i];
+          tmpM.makeTranslation(p.x + Math.sin(t * 0.7 + f) * 0.08, p.y + Math.cos(t * 0.6 + f * 1.3) * 0.08, p.z + Math.sin(t * 0.5 + f * 0.7) * 0.08);
+          im.setMatrixAt(i, tmpM);
+        }
+        im.instanceMatrix.needsUpdate = true;
+        micro.rotation.y = t * 0.12;
+      }
+      starSystem.rotation.y = t * 0.008;
+      if (window.__ov && __ov.cam(nowMs)) { } else if (intro) {
+        const k = Math.min(1, (performance.now() - intro.t0) / intro.dur), e = ease(k);
+        camera.position.lerpVectors(intro.from, intro.to, e);
+        camera.position.x += Math.sin(e * Math.PI) * 18;
+        controls.target.set(0, 0, 0);
+        camera.lookAt(0, 0, 0);
+        if (k >= 1) { intro = null; introDone = true; controls.enabled = true; }
+      } else if (glide) {
+        const k = Math.min(1, (nowMs - glide.t0) / glide.dur), e = ease(k);
+        camera.position.lerpVectors(glide.fp, glide.tp, e); controls.target.lerpVectors(glide.ft, glide.tt, e);
+        if (glide.warp) { camera.fov = 42 + Math.sin(k * Math.PI) * 38; camera.updateProjectionMatrix(); }
+        if (k >= 1) { if (glide.warp) { camera.fov = 42; camera.updateProjectionMatrix(); } glide = null; }
+      } else if (camAnim) {
+        camera.position.lerp(camAnim.pos, 0.07); controls.target.lerp(camAnim.target, 0.07);
+        if (camera.position.distanceTo(camAnim.pos) < 0.05) camAnim = null;
+      }
+      if (!intro && !(window.__ov && __ov.st.flight)) controls.update();
+      if (window.__ov) __ov.update(t);
+      starSystem.position.copy(camera.position); starSystem.scale.setScalar(Math.max(1, camera.position.distanceTo(controls.target) / 60));
+      { const nw = performance.now(), fd = nw - (window.__lf || nw); window.__lf = nw; window.__fe = (window.__fe || 16) * .9 + Math.min(fd, 1000) * .1; if (isTouch && window.__fe > 70 && nw - (window.__pq || 0) > 3000 && renderer.getPixelRatio() > 0.6) { window.__pq = nw; const pr = renderer.getPixelRatio() > 0.8 ? 0.75 : 0.6; renderer.setPixelRatio(pr); composer.setPixelRatio(pr); window.__fe = 40; } }  // adaptive resolution on weak tablets: keep input responsive
+      if (!(window.__ov && __ov.skip && __ov.skip())) composer.render();
+      frames++;
+      const now = performance.now();
+      if (now - fpsT > 1000) { window.__fps = Math.round(frames * 1000 / (now - fpsT)); $('fps').textContent = `${window.__fps} fps`; frames = 0; fpsT = now; }
+    }
+    window.__test = { selectHot: () => { let best = null; for (const im of pickables) { if (!im.parent.userData.isCenter) continue; im.userData.parcels.forEach((p, i) => { if (p.n.z > 0.9 && !p.t.isCoinbase && p.t.feeRate !== null && p.scale.x > 0.6 && (!best || p.t.feeRate > best.p.t.feeRate)) best = { im, i, p }; }); } if (!best) return null; select(best.im, best.i); return best.p.t; },
+      select: () => { const c = pickables.find(p => p.parent.userData.isCenter && p.material.userData.base); const im = c || pickables[0]; select(im, 0); return im.userData.parcels[0].t; },
+                      selectInscription: () => { for (const im of pickables) { if (!im.parent.userData.isCenter) continue; const i = im.userData.parcels.findIndex(p => p.t.inscription && (p.t.inscription.contentType || '').startsWith('image/')); if (i >= 0) { select(im, i); return im.userData.parcels[i].t; } } return null; },
+                      stats: () => { const c = blockGroups.find(g => g.userData.isCenter); const tx = c ? c.userData.bd.transactions : []; return { shown: tx.length, inscriptions: tx.filter(x => x.inscription).length, images: tx.filter(x => x.inscription && (x.inscription.contentType || '').startsWith('image/')).length }; } };
+    // ================== CHAIN OVERVIEW (all blocks, real data from blocks.bin) ==================
+    const OV = (() => {
+      const MODE = 'spiral';                 // 'street' | 'spiral'
+      const REC = 16, CAP_EXTRA = 2000, A_LOG = 150, YEAR = 365.2425 * 86400;
+      const st = { n: 0, cap: 0, ts: null, data: null, mesh: null, group: null, ready: false, scrub: null, entry: false, flight: null, landH: -1, landT: -1e9, live: false, tip: 0 };
+      let TS, TM, DATA, POS, T0 = 1231006505, R_TIP = 50000, C_SP = 450;
+      const ovStatus = t => { const e = $('ov-status'); if (e) e.textContent = t; };
+      const LANDMARKS = [
+        [0, 'Genesis block'], [210000, '1st halving · 50 → 25 BTC'], [420000, '2nd halving · 25 → 12.5 BTC'],
+        [481824, 'SegWit activated'], [630000, '3rd halving · 12.5 → 6.25 BTC'], [709632, 'Taproot activated'],
+        [767430, 'First Ordinals inscription'], [840000, '4th halving · 6.25 → 3.125 BTC']];
+      const fmtD = s => new Date(s * 1000).toISOString().slice(0, 10);
+
+      // ---------- geometry/material ----------
+      const VS = `
+        #include <common>
+        #include <logdepthbuf_pars_vertex>
+        attribute vec3 aData;            // tx_count, size bytes, median fee (-1 = missing)
+        ${MODE === 'spiral' ? 'attribute vec4 aP;' : ''}
+        uniform float uStride, uBase, uWMul, uWinLo, uWinHi;
+        uniform vec3 uDA, uDB; uniform float uDR;
+        uniform float uFocusI, uFocusFrac, uHide, uTime, uLandH, uLandT, uZoom, uA, uCount;
+        varying vec3 vN; varying vec3 vCol; varying float vGlow; varying vec3 vW; varying float vTop; varying vec2 vUv; varying vec4 vM; varying vec2 vTs;
+        vec3 pal(float t){ t=clamp(t,0.,1.);
+          vec3 a=vec3(.16,.07,.015), b=vec3(.40,.19,.04), c=vec3(.72,.38,.09), d=vec3(.95,.62,.22);
+          return t<.33? mix(a,b,t/.33) : t<.66? mix(b,c,(t-.33)/.33) : mix(c,d,(t-.66)/.34); }
+        void main(){
+          float id = float(gl_InstanceID) * uStride + uBase;
+          float d = (id - uFocusI) - uFocusFrac, ad = abs(d);
+          float hide = (ad < uHide || id >= uCount || (id >= uWinLo && id <= uWinHi)) ? 0. : 1.;
+          float hgt = 1.2 + 9.3 * sqrt(clamp(aData.y / 4.0e6, 0., 1.));
+          vec3 p = position; vec3 n = normal; vec3 off; float w, dep;
+          ${MODE === 'street' ? `
+          float x, slope;
+          if (ad <= 2.) { x = ad * 17.; slope = 17.; } else { float u = ad - 2.; x = 34. + uA * log(1. + u * 17. / uA); slope = 17. / (1. + u * 17. / uA); }
+          x *= sign(d);
+          w = min(10.5, max(slope * 0.82, 0.02)); dep = 7.;
+          p *= vec3(w, hgt, dep) * hide;
+          off = vec3(x, hgt * .5 - 5.25, 0.);
+          ` : `
+          float zf = uZoom; hgt *= zf; w = aP.w * 0.8 * uWMul; dep = clamp(7. * zf, 7., 1400.);
+          if (uDR > 0.) { // clearance around the detailed blocks: shrink instances smoothly to zero inside a capsule (world xz)
+            vec3 c = (modelMatrix * vec4(aP.x, 0., aP.y, 1.)).xyz; vec2 ab = uDB.xz - uDA.xz;
+            float t = clamp(dot(c.xz - uDA.xz, ab) / max(dot(ab, ab), 1e-4), 0., 1.);
+            float dd = length(c.xz - (uDA.xz + ab * t)) - .5 * max(w, dep);
+            hide *= clamp((dd - uDR) / (uDR * .6 + 4.), 0., 1.); }
+          p *= vec3(w, hgt, dep) * hide;
+          float ca = cos(aP.z), sa = sin(aP.z);    // rotate tangent onto spiral direction
+          p = vec3(p.x * ca - p.z * sa, p.y, p.x * sa + p.z * ca); n = vec3(n.x * ca - n.z * sa, n.y, n.x * sa + n.z * ca);
+          off = vec3(aP.x, hgt * .5 - 5.25, aP.y);
+          `}
+          if (abs(id - uLandH) < .5) { float k = clamp((uTime - uLandT) / 2.6, 0., 1.); off.y += (1. - k) * (1. - k) * 160. * ${MODE === 'spiral' ? 'max(1.,uZoom)' : '1.'}; p *= 1. + (1. - k) * 0.6; }
+          vec4 wp = modelMatrix * vec4(p + off, 1.);
+          vW = wp.xyz; vN = normalize(mat3(modelMatrix) * n);
+          float tone = log(1. + aData.x) / log(1. + 7000.);
+          vCol = pal(tone);
+          vGlow = aData.z < 0. ? 0. : clamp(log2(1. + aData.z) / 8., 0., 1.);
+          if (abs(id - uLandH) < .5) vGlow = max(vGlow, 1. - clamp((uTime - uLandT) / 6., 0., 1.));
+          vTop = position.y + .5; vUv = uv;
+          // mosaic params: x = fee 0..1 (log), y = age 0..1, z = seed, w = tile density from real tx count
+          float fe = aData.z <= 0. ? 0. : clamp(log(1. + aData.z) / log(301.), 0., 1.);
+          float nt = aData.x < 1.5 ? 1. : floor(clamp(1. + 1.1 * sqrt(aData.x), 1., 90.));
+          vM = vec4(fe, clamp(id / max(uCount, 1.), 0., 1.), fract(id * .61803), nt);
+          // tiles per face side: square-ish tiles; face aspect from block size (top uses w x dep, sides w/dep x hgt)
+          vec3 an = abs(normal); vec2 fs = an.y > .5 ? vec2(w, dep) : an.x > .5 ? vec2(dep, hgt) : vec2(w, hgt);
+          float tsz = sqrt(fs.x * fs.y / nt) + 1e-4; vTs = max(vec2(1.), floor(fs / tsz + .5));
+          gl_Position = projectionMatrix * viewMatrix * wp;
+          #include <logdepthbuf_vertex>
+        }`;
+      const FS = `
+        #include <common>
+        #include <logdepthbuf_pars_fragment>
+        uniform float uFogD; uniform vec3 uFog;
+        varying vec3 vN; varying vec3 vCol; varying float vGlow; varying vec3 vW; varying float vTop; varying vec2 vUv; varying vec4 vM; varying vec2 vTs;
+        void main(){
+          #include <logdepthbuf_fragment>
+          vec3 L1 = normalize(vec3(.5,.8,.6)), L2 = normalize(vec3(-.6,-.2,-.5));
+          float k1 = max(dot(vN,L1),0.), k2 = max(dot(vN,L2),0.);
+          // procedural weathered tile mosaic (one hash per pixel, faded to its average when tiles get sub-pixel)
+          vec2 g = vUv * vTs; vec2 cell = floor(g), fr = fract(g);
+          float h = fract(sin(dot(cell + vM.z * 97.1, vec2(12.9898, 78.233))) * 43758.5453);
+          float fe = vM.x, age = vM.y;
+          vec3 rust = vec3(.16,.06,.018), amber = vec3(.82,.4,.09), dark = vec3(.05,.025,.01);
+          vec3 feeCol = mix(rust, amber, fe * fe * (3. - 2. * fe));
+          float pOr = .25 + .5 * fe;                          // share of orange tiles grows with fee
+          vec3 tile = h < pOr ? feeCol * (.75 + .5 * fract(h * 7.3)) : mix(dark, feeCol * .35, fract(h * 3.1));
+          vec3 avg = mix(mix(dark, feeCol * .35, .5), feeCol, pOr);
+          float gr = min(min(fr.x, 1. - fr.x), min(fr.y, 1. - fr.y));
+          vec2 fw = fwidth(g); float px = max(fw.x, fw.y);
+          float grout = smoothstep(0., .06 + px, gr);
+          float wear = (1. - age) * .55 * fract(h * 13.7);    // older = more chipped/darker tiles
+          tile *= (1. - wear) * mix(.45, 1., grout);
+          float vis = clamp(1.6 - px * 2.2, 0., 1.);          // fade detail with distance (no shimmer)
+          vis *= vM.w > 1.5 ? 1. : 0.;                        // empty blocks: smooth slab
+          vec3 alb = mix(avg * mix(.8, 1., grout * 0. + 1.) * (1. - (1. - age) * .27), tile, vis);
+          alb *= mix(.55, 1., age);                           // age: older blocks darker
+          vec3 c = alb * (0.08 + 0.62 * k1 * vec3(1.,.82,.58) + .28 * k2 * vec3(1.,.42,.1));
+          c += feeCol * vGlow * (0.04 + 0.22 * vTop) * vec3(1.,.5,.12) * mix(.6, 1., age);
+          vec2 eu = min(vUv, 1. - vUv); float edge = smoothstep(0., .07, min(eu.x, eu.y)); c *= .55 + .45 * edge;
+          float dist = length(vW - cameraPosition);
+          float f = exp(-pow(dist * uFogD, 2.));
+          gl_FragColor = vec4(mix(uFog, c, f), 1.);
+        }`;
+      const LODN = 12, WIN = matchMedia('(pointer: coarse)').matches ? 1200 : 2500;
+      const uni = { uDA: { value: new THREE.Vector3() }, uDB: { value: new THREE.Vector3() }, uDR: { value: 0 }, uFocusI: { value: 0 }, uFocusFrac: { value: 0 }, uHide: { value: 1.5 }, uTime: { value: 0 }, uLandH: { value: -1 }, uLandT: { value: -1e9 },
+        uZoom: { value: 1 }, uA: { value: A_LOG }, uCount: { value: 0 }, uFogD: { value: MODE === 'street' ? 0.00055 : 0 }, uFog: { value: new THREE.Color(0x030201) } };
+
+      // ---------- spiral math (one full turn = one year of real block timestamps) ----------
+      function spiralAt(tm, out) {
+        const th = 2 * Math.PI * (tm - T0) / YEAR, r = 1500 + C_SP * th;
+        out[0] = r * Math.cos(th); out[1] = -r * Math.sin(th);
+        const dx = C_SP * Math.cos(th) - r * Math.sin(th), dz = -(C_SP * Math.sin(th) + r * Math.cos(th));
+        out[2] = Math.atan2(dz, dx); out[3] = r; out[4] = th; return out;
+      }
+      const spY = th => 0; // flat-ish disc; vertical relief comes from block size
+      const tmp5 = new Float64Array(5);
+      function fillPos(h) {
+        spiralAt(TM[h], tmp5);
+        const o = h * 4; POS[o] = tmp5[0]; POS[o + 1] = tmp5[1]; POS[o + 2] = tmp5[2];
+        POS[o + 3] = Math.max(0.05, 2 * Math.PI * tmp5[3] / 52560);   // arc per block at this radius (~52,560 blocks / year)
+      }
+      function setRecord(h, ts, tx, size, fee) {
+        TS[h] = ts; DATA[h * 3] = tx; DATA[h * 3 + 1] = size; DATA[h * 3 + 2] = (fee == null || isNaN(fee)) ? -1 : fee;
+        TM[h] = h ? Math.max(TM[h - 1], ts) : ts;
+        if (POS) fillPos(h);
+      }
+
+      async function load() {
+        ovStatus('Loading chain overview…');
+        const man = await (await fetch('blocks.json', { cache: 'no-cache' })).json();
+        const res = await fetch('blocks.bin?v=' + man.lastHeight);
+        const total = +res.headers.get('content-length') || (man.lastHeight + 1) * REC;
+        const reader = res.body.getReader(); const chunks = []; let got = 0;
+        for (;;) { const { done, value } = await reader.read(); if (done) break; chunks.push(value); got += value.length; ovStatus(`Loading overview of all ${(man.lastHeight + 1).toLocaleString('en-US')} blocks… ${Math.min(100, Math.round(got / total * 100))}%`); }
+        const buf = new Uint8Array(got); let o = 0; for (const c of chunks) { buf.set(c, o); o += c.length; }
+        const dv = new DataView(buf.buffer), n = Math.floor(got / REC);
+        st.cap = n + CAP_EXTRA; st.missing = man.missing || 0;
+        TS = new Uint32Array(st.cap); TM = new Float64Array(st.cap); DATA = new Float32Array(st.cap * 3);
+        if (MODE === 'spiral') POS = new Float32Array(st.cap * 4);
+        for (let h = 0; h < n; h++) { const b = h * REC; setRecord(h, dv.getUint32(b, true), dv.getUint32(b + 4, true), dv.getUint32(b + 8, true), dv.getFloat32(b + 12, true)); }
+        st.n = n; st.tip = n - 1;
+        if (MODE === 'spiral') { spiralAt(TM[n - 1], tmp5); R_TIP = tmp5[3]; }
+        build(); st.ready = true; afterLoad();
+        catchUp(); live();
+      }
+      function build() {
+        const geo = new THREE.InstancedBufferGeometry().copy(new THREE.BoxGeometry(1, 1, 1));
+        geo.instanceCount = st.cap;
+        st.aData = new THREE.InstancedBufferAttribute(DATA, 3); geo.setAttribute('aData', st.aData);
+        if (POS) { st.aP = new THREE.InstancedBufferAttribute(POS, 4); geo.setAttribute('aP', st.aP); }
+        const mat = new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms: uni });
+        st.mesh = new THREE.Mesh(geo, mat); st.mesh.frustumCulled = false;
+        st.mesh.material.uniforms = { ...uni, uStride: { value: 1 }, uBase: { value: 0 }, uWMul: { value: 1 }, uWinLo: { value: 1 }, uWinHi: { value: 0 } };
+        st.group = new THREE.Group(); st.group.add(st.mesh); scene.add(st.group);
+        if (MODE === 'spiral') {
+          // LOD: every LODN-th block via strided views on the same arrays (cheap while moving / around the detail view)
+          const lg = new THREE.InstancedBufferGeometry().copy(new THREE.BoxGeometry(1, 1, 1));
+          lg.instanceCount = Math.floor(st.cap / LODN);
+          st.lData = new THREE.InstancedInterleavedBuffer(DATA, 3 * LODN); lg.setAttribute('aData', new THREE.InterleavedBufferAttribute(st.lData, 3, 0));
+          st.lP = new THREE.InstancedInterleavedBuffer(POS, 4 * LODN); lg.setAttribute('aP', new THREE.InterleavedBufferAttribute(st.lP, 4, 0));
+          const lm = mat.clone(); lm.uniforms = { ...uni, uStride: { value: LODN }, uBase: { value: 0 }, uWMul: { value: LODN }, uWinLo: { value: 1 }, uWinHi: { value: 0 } };
+          st.lod = new THREE.Mesh(lg, lm); st.lod.frustumCulled = false; st.lod.visible = false; st.group.add(st.lod);
+          // window: full-resolution copy of +-WIN blocks around the focus
+          const wg = new THREE.InstancedBufferGeometry().copy(new THREE.BoxGeometry(1, 1, 1));
+          st.wData = new THREE.InstancedBufferAttribute(new Float32Array((2 * WIN + 1) * 3), 3); st.wP = new THREE.InstancedBufferAttribute(new Float32Array((2 * WIN + 1) * 4), 4);
+          wg.setAttribute('aData', st.wData); wg.setAttribute('aP', st.wP); wg.instanceCount = 0;
+          const wm = mat.clone(); wm.uniforms = { ...uni, uStride: { value: 1 }, uBase: { value: 0 }, uWMul: { value: 1 }, uWinLo: { value: 1 }, uWinHi: { value: 0 } };
+          st.win = new THREE.Mesh(wg, wm); st.win.frustumCulled = false; st.win.visible = false; st.group.add(st.win); st.winBase = -1e9;
+        }
+        uni.uCount.value = st.n;
+        // landmark labels
+        st.marks = LANDMARKS.filter(([h]) => h < st.n).map(([h, t]) => mkLabel(h, `${t}`)).concat([mkLabel(-1, '')]);
+        const sl = $('ov-scrub'); sl.max = st.n - 1;
+      }
+      function mkLabel(h, text) {
+        const el = document.createElement('div'); el.className = 'ov-mark'; el.dataset.h = h;
+        el.onclick = () => { const hh = +el.dataset.h; go(hh); };
+        $('ov-labels').appendChild(el); return { h, text, el };
+      }
+      function refreshMarkText() {
+        st.marks.forEach(m => {
+          const h = m.h < 0 ? st.n - 1 : m.h; m.hh = h;
+          m.el.innerHTML = m.h < 0 ? `<b>#${h.toLocaleString('en-US')}</b> latest block${st.live ? ' · live' : ''}<span>${fmtD(TS[h])}</span>` : `<b>#${h.toLocaleString('en-US')}</b> ${m.text}<span>${fmtD(TS[h])}</span>`;
+        });
+      }
+      function markDirty(from, to) {
+        uni.uCount.value = st.n;
+        st.aData.addUpdateRange(from * 3, (to - from + 1) * 3); st.aData.needsUpdate = true;
+        if (st.lod) { st.lData.addUpdateRange(from * 3, (to - from + 1) * 3); st.lData.needsUpdate = true; st.lP.addUpdateRange(from * 4, (to - from + 1) * 4); st.lP.needsUpdate = true; st.winBase = -1e9; } // partial uploads only (full 27 MB re-upload froze tablets)
+        if (st.aP) { st.aP.addUpdateRange(from * 4, (to - from + 1) * 4); st.aP.needsUpdate = true; }
+        $('ov-scrub').max = st.n - 1; refreshMarkText(); legend();
+      }
+      function put(b) {
+        if (b.height >= st.cap) return false;
+        setRecord(b.height, b.timestamp, b.tx_count, b.size, b.extras ? b.extras.medianFee : null);
+        if (b.height >= st.n) { st.n = b.height + 1; st.tip = b.height; }
+        return true;
+      }
+      // blocks mined after blocks.bin was built: fetched in batches of 15 from mempool.space
+      async function catchUp() {
+        try {
+          const tip = +(await (await fetch(API + '/blocks/tip/height')).text());
+          let fetched = 0, top = tip;
+          const start = st.n;
+          while (top >= start) {
+            const arr = await getJson(`${API}/v1/blocks/${top}`);
+            let lo = top; arr.forEach(b => { if (b.height >= start && put(b)) { fetched++; lo = Math.min(lo, b.height); } });
+            markDirty(Math.max(0, top - 14), top); top -= 15;
+            ovStatus(`Catching up ${fetched} newer blocks from mempool.space…`);
+            await new Promise(r => setTimeout(r, 350));
+          }
+          for (let h = start; h <= tip; h++) if (MODE === 'spiral') fillPos(h);
+          markDirty(start, Math.max(start, tip));
+          legend(); ovStatus('');
+        } catch (e) { ovStatus('Could not reach mempool.space for newest blocks – overview ends at #' + (st.n - 1).toLocaleString('en-US')); }
+      }
+      function live() {
+        let ws;
+        const open = () => {
+          try { ws = new WebSocket('wss://mempool.space/api/v1/ws'); } catch (e) { return; }
+          ws.onopen = () => { ws.send(JSON.stringify({ action: 'want', data: ['blocks'] })); st.live = true; refreshMarkText(); legend(); };
+          ws.onmessage = ev => {
+            let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+            const bl = m.block ? [m.block] : [];
+            bl.forEach(b => {
+              if (b.height < st.n - 1 - 10 || !put(b)) return;
+              markDirty(b.height, b.height);
+              uni.uLandH.value = b.height; uni.uLandT.value = uni.uTime.value;
+              toast(`New block mined: #${b.height.toLocaleString('en-US')} · ${b.tx_count.toLocaleString('en-US')} TXs`);
+            });
+          };
+          ws.onclose = () => { st.live = false; refreshMarkText(); legend(); setTimeout(open, 15000); };
+        };
+        open();
+      }
+      function toast(t) { const e = $('ov-toast'); e.textContent = t; e.style.opacity = 1; clearTimeout(e._t); e._t = setTimeout(() => e.style.opacity = 0, 6000); }
+      function legend() {
+        $('ov-legend').innerHTML = `<b>${MODE === 'street' ? 'CHAIN STREET' : 'TIME SPIRAL'}</b> · ${st.n.toLocaleString('en-US')} real blocks, #0 → #${(st.n - 1).toLocaleString('en-US')} ${st.live ? '<span class="live">● LIVE</span>' : ''}<span class="l2"><br>` +
+          (MODE === 'street' ? 'Distance from the focused block is logarithmic · ' : 'One turn = one year of real block timestamps · genesis at the centre · ') +
+          'slab height = block size · brightness = tx count · glow = median fee' + (st.missing ? ` · ${st.missing} blocks missing in dataset` : '') + '</span>';
+      }
+
+      // ---------- placement ----------
+      const tmpV3 = new THREE.Vector3();
+      let focusF = 0;
+      function focusNow() {
+        if (st.scrub !== null) return st.scrub;
+        if (glide && !glide.warp) return anchor + controls.target.x / SPACING;
+        return currentCenter;
+      }
+      function baseFocus() { return st.scrub !== null ? currentCenter : focusF; }
+      function streetX(d) { const ad = Math.abs(d); const x = ad <= 2 ? ad * 17 : 34 + A_LOG * Math.log(1 + (ad - 2) * 17 / A_LOG); return Math.sign(d) * x; }
+      function spiralLocal(hf, out) {
+        const h0 = Math.max(0, Math.min(st.n - 1, Math.floor(hf))), h1 = Math.min(st.n - 1, h0 + 1), f = hf - h0;
+        const tm = TM[h0] + (TM[h1] - TM[h0]) * f; return spiralAt(tm, out);
+      }
+      // world position of block h (top centre)
+      function worldPos(h, out) {
+        if (MODE === 'street') return out.set(xOf(baseFocus()) + streetX(h - focusF), 4, 0);
+        const o = h * 4; return st.group.localToWorld(out.set(POS[o], 4 * uni.uZoom.value, POS[o + 1]));
+      }
+      function place() {
+        focusF = focusNow();
+        const fi = Math.floor(focusF); uni.uFocusI.value = fi; uni.uFocusFrac.value = focusF - fi;
+        if (MODE === 'street') { st.group.position.set(xOf(baseFocus()), 0, 0); return; }
+        spiralLocal(focusF, tmp5);
+        const g = st.group; g.rotation.set(0, tmp5[2], 0); g.position.set(0, 0, 0); g.updateMatrixWorld(true);
+        const p = new THREE.Vector3(tmp5[0], 0, tmp5[1]).applyAxisAngle(new THREE.Vector3(0, 1, 0), tmp5[2]);
+        g.position.set(xOf(baseFocus()) - p.x, 0, -p.z); g.updateMatrixWorld(true);
+      }
+
+      // ---------- entry view / flights (spiral) ----------
+      function spiralCentreWorld() { return st.group.localToWorld(new THREE.Vector3(0, 0, 0)); }
+      function entryPose() { const c = spiralCentreWorld(); const t = c.clone().add(new THREE.Vector3(0, R_TIP * 0.28, 0)); return { pos: t.clone().add(new THREE.Vector3(0, R_TIP * 2.5, R_TIP * 1.9)), target: t }; }
+      function enterEntry(instant) {
+        st.entry = true; window.__hideLabels = true; controls.maxDistance = R_TIP * 6; controls.enabled = true; introDone = true; controls.minDistance = 3;
+        const e = entryPose();
+        if (instant) { camera.position.copy(e.pos); controls.target.copy(e.target); }
+        else startFlight(e.pos, e.target, 3200);
+        setText('tel-mode', 'TIME SPIRAL – OVERVIEW');
+        $('ov-hint').style.display = 'block';
+      }
+      function startFlight(pos, target, dur) {
+        controls.enabled = true; if (!st.ctlHook) { st.ctlHook = 1; controls.addEventListener('start', () => { if (st.flight) { const f = st.flight; st.flight = null; controls.maxDistance = st.entry ? R_TIP * 6 : 110; f.after && f.after(); } }); }
+        controls.enableDamping = false; controls.update(); controls.enableDamping = true; // flush leftover orbit/pan inertia so it can't drag the flight off course
+        intro = null; glide = null; camAnim = null;
+        st.flight = { t0: performance.now(), dur, fp: camera.position.clone(), ft: controls.target.clone(), tp: pos.clone(), tt: target.clone(),
+          d0: camera.position.distanceTo(controls.target), d1: pos.distanceTo(target) };
+      }
+      function flyIn() {
+        st.entry = false; window.__hideLabels = false; $('ov-hint').style.display = 'none';
+        setText('tel-mode', 'DISTRICT GALLERY');
+        startFlight(new THREE.Vector3(0, 5, 44), new THREE.Vector3(0, 0, 0), 4200);
+        st.flight.after = () => { controls.maxDistance = 110; };
+      }
+      function go(h) {
+        h = Math.max(0, Math.min(st.n ? st.n - 1 : h, h));
+        if (MODE === 'spiral' && st.entry) { introDone = true; loadBlockSequence(h).then(() => {}); setTimeout(() => { glide = null; flyIn(); }, 0); return; }
+        loadBlockSequence(h);
+      }
+      function cam(nowMs) {
+        const f = st.flight; if (!f) return false; glide = null; intro = null; controls.maxDistance = Infinity;
+        const k = Math.min(1, (nowMs - f.t0) / f.dur), e = ease(k);
+        // zoom in log space so the huge spiral and the block-scale view both get screen time
+        const ld = Math.log(f.d0) + (Math.log(f.d1) - Math.log(f.d0)) * e;
+        const tgt = f.ft.clone().lerp(f.tt, f.d1 < f.d0 ? Math.min(1, Math.pow(e, 0.45)) : e);
+        const dir = f.fp.clone().sub(f.ft).normalize().lerp(f.tp.clone().sub(f.tt).normalize(), e).normalize();
+        camera.position.copy(tgt).addScaledVector(dir, Math.exp(ld)); controls.target.copy(tgt);
+        camera.lookAt(tgt);
+        if (k >= 1) { st.flight = null; controls.enabled = true; introDone = true; controls.maxDistance = st.entry ? R_TIP * 6 : 110; f.after && f.after(); }
+        return true;
+      }
+
+      // ---------- picking (ray vs. sampled block positions, then refine) ----------
+      function pick(e) {
+        if (!st.ready || !st.group.visible) return null;
+        ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera);
+        const lr = ray.ray.clone().applyMatrix4(st.group.matrixWorld.clone().invert()); // ray in spiral-local space: no per-block matrix work
+        const o = lr.origin, dvec = lr.direction.normalize(), v = new THREE.Vector3(), yy = 4 * uni.uZoom.value;
+        let best = -1, bestS = 1e9;
+        const score = h => { const q = h * 4; v.set(POS[q] - o.x, yy - o.y, POS[q + 1] - o.z); const along = v.dot(dvec); if (along <= 0) return 1e9; const perp = Math.sqrt(Math.max(0, v.lengthSq() - along * along)); return perp / along; };
+        const step = 37;
+        for (let h = 0; h < st.n; h += step) { const s = score(h); if (s < bestS) { bestS = s; best = h; } }
+        for (let h = Math.max(0, best - step * 2); h < Math.min(st.n, best + step * 2); h++) { const s = score(h); if (s < bestS) { bestS = s; best = h; } }
+        return bestS < 0.03 ? best : null;
+      }
+
+      // ---------- per-frame ----------
+      const prj = new THREE.Vector3();
+      const lastCam = new THREE.Matrix4(); let lastMove = 0;
+      function lodPick() {
+        const now = performance.now();
+        if (!lastCam.equals(camera.matrixWorld) || st.flight) { lastMove = now; lastCam.copy(camera.matrixWorld); }
+        const moving = now - lastMove < 400, close = uni.uZoom.value < 4 && !st.entry;
+        if (close) {
+          const f = Math.round(focusNow()), base = Math.max(0, Math.min(st.n - 1, f) - WIN);
+          if (Math.abs(base - st.winBase) > WIN / 3) {
+            const cnt = Math.min(2 * WIN + 1, st.n - base);
+            st.wData.array.set(DATA.subarray(base * 3, (base + cnt) * 3)); st.wP.array.set(POS.subarray(base * 4, (base + cnt) * 4));
+            st.wData.needsUpdate = true; st.wP.needsUpdate = true; st.win.geometry.instanceCount = cnt; st.win.material.uniforms.uBase.value = base; st.winBase = base; st.lod.material.uniforms.uWinLo.value = base - LODN; st.lod.material.uniforms.uWinHi.value = base + cnt;
+          }
+        }
+        if (!close) { st.lod.material.uniforms.uWinLo.value = 1; st.lod.material.uniforms.uWinHi.value = 0; st.winBase = -1e9; }
+        st.mesh.visible = !close && !moving; st.lod.visible = close || moving; st.win.visible = close;
+        st.lodState = close ? 'window+lod' : moving ? 'lod' : 'full';
+      }
+      function clearance() { // capsule enclosing the visible detailed blocks (bounding cube CUBE + relief)
+        let a = null, b = null;
+        for (const g of blockGroups) { if (!g.visible) continue; const p = g.position; if (!a || p.x < a.x) a = p; if (!b || p.x > b.x) b = p; }
+        if (!a || st.entry) { uni.uDR.value = 0; return; }
+        uni.uDA.value.copy(a); uni.uDB.value.copy(b); uni.uDR.value = CUBE * 0.71 + 2.2;
+      }
+      function update(t) {
+        if (!st.ready) return;
+        uni.uTime.value = t;
+        if (MODE === 'spiral') { const cd = camera.position.distanceTo(controls.target); uni.uZoom.value = Math.max(1, cd / 900); }
+        place();
+        // Keep the full spiral throughout entry/flight; stop drawing its empty slabs after landing.
+        st.group.visible = st.entry || !!st.flight || st.scrub !== null;
+        if (MODE === 'spiral' && st.group.visible) { lodPick(); clearance(); }
+        uni.uHide.value = st.scrub !== null || st.entry ? 0 : (MODE === 'street' ? 1.5 : 3.5);
+        if (st.scrub !== null) blockGroups.forEach(g => g.visible = false);
+        // labels
+        const used = []; if (MODE === 'spiral') { st.barB = $('ov-bar').getBoundingClientRect().bottom; const hr = $('ov-hint'); st.hintR = hr.style.display === 'block' ? hr.getBoundingClientRect() : null; }
+        st.marks.forEach((m, i) => {
+          worldPos(m.hh, prj); prj.y += (MODE === 'spiral' ? 30 * uni.uZoom.value : 10); prj.project(camera);
+          const x = (prj.x * .5 + .5) * innerWidth, y = (-prj.y * .5 + .5) * innerHeight;
+          let ok = st.group.visible && prj.z < 1 && Math.abs(prj.x) < 1.1 && Math.abs(prj.y) < 1.1 && !intro && !(glide && glide.warp) && (MODE !== 'spiral' || uni.uZoom.value > 1.5);
+          if (ok && MODE === 'spiral' && (y < (st.barB || 0) + 62 || (st.hintR && y > st.hintR.top - 4 && y < st.hintR.bottom + 44 && Math.abs(x - (st.hintR.left + st.hintR.right) / 2) < st.hintR.width / 2 + 120))) ok = false;
+          if (ok && used.some(u => Math.abs(u[0] - x) < 120 && Math.abs(u[1] - y) < 26)) ok = false;
+          if (ok) used.push([x, y]);
+          m.el.style.opacity = ok ? 1 : 0; m.el.style.pointerEvents = ok ? 'auto' : 'none';
+          m.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+        });
+        if (st.scrub !== null) { const e = $('ov-scrub-label'); e.style.display = 'block'; e.textContent = `#${Math.round(st.scrub).toLocaleString('en-US')} · ${fmtD(TS[Math.round(st.scrub)])} · ${DATA[Math.round(st.scrub) * 3].toLocaleString('en-US')} TXs – release to fly there`; }
+      }
+      function afterLoad() {
+        refreshMarkText(); legend(); ovStatus('');
+        const sl = $('ov-scrub'); sl.value = currentCenter;
+        sl.oninput = () => { st.scrub = +sl.value; };
+        sl.onchange = () => { const h = +sl.value; st.scrub = null; $('ov-scrub-label').style.display = 'none'; blockGroups.forEach(g => g.visible = !isMicro); go(h); };
+      }
+      let skipN = 0;
+      addEventListener('pointerdown', () => { st.poke = performance.now(); }, true); addEventListener('pointerup', () => { st.poke = performance.now(); }, true);
+      function skip() { // throttle to ~20 fps when nothing moves (detail animations keep running, just fewer frames)
+        if (MODE !== 'spiral' || st.flight || glide || camAnim || performance.now() - lastMove < 1500 || performance.now() - (st.poke || 0) < 2000 || performance.now() - st.landT < 4000) return false;
+        return (++skipN % 3) !== 0;
+      }
+      return { st, load, update, skip, cam, pick, go, enterEntry, flyIn, worldPos, get ready() { return st.ready; } };
+    })();
+    window.__ov = OV; window.__camGet = () => ({ p: camera.position.toArray().map(Math.round), t: controls.target.toArray().map(Math.round), en: controls.enabled, fl: !!__ov.st.flight }); window.__cam = (p, t) => { camAnim = null; glide = null; camera.position.set(...p); controls.target.set(...t); controls.update(); };
+    { const v = hashH(); introDone = true; $('loader').style.opacity = 0; camera.position.set(0, 4e5, 4e5);
+      if (v !== null) loadBlockSequence(v).then(() => { glide = null; });
+      OV.load().then(() => { OV.enterEntry(true); camera.position.multiplyScalar(1); if (v !== null) { const t0 = performance.now(); const w = () => { if (!OV.st.entry || OV.st.flight) return; if (performance.now() - t0 >= 1800 && window.__flyState === 'ready') OV.flyIn(); else setTimeout(w, 150); }; setTimeout(w, 150); } else { $('btn-reset-cam').textContent = 'Reset Camera'; } })
+        .catch(e => { console.error(e); document.getElementById('ov-status').textContent = 'Chain overview could not be loaded: ' + e.message; OV.st.entry = false; });
+      const b = document.createElement('button'); b.className = 'nav-btn'; b.textContent = '🌀 Whole spiral'; b.title = 'Zoom out to the whole time spiral'; b.onclick = () => OV.enterEntry(false); $('btn-copy').parentNode.prepend(b); }
+    animate();
+      // ================== SOUND (Web Audio, procedural, from real data) ==================
+    const SND = (() => {
+      let ctx = null, master = null, verb = null, wet = null, dry = null, bed = null, on = false, playing = null, curBd = null;
+      const PENTA = [0, 2, 4, 7, 9]; // dur pentatonika
+      const noteHz = (step) => 41.2 * Math.pow(2, (Math.floor(step / 5) * 12 + PENTA[((step % 5) + 5) % 5]) / 12); // od A2
+      const feeStep = (fr) => fr === null ? 7 : Math.max(0, Math.min(10, Math.round(Math.log2(1 + fr) * 1.4)));
+      function impulse(sec) {
+        const n = Math.floor(ctx.sampleRate * sec), b = ctx.createBuffer(2, n, ctx.sampleRate);
+        for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.2); }
+        return b;
+      }
+      function init() {
+        ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
+        const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 3; comp.knee.value = 12;
+        const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -3; lim.ratio.value = 20; lim.knee.value = 0; lim.attack.value = 0.002; lim.release.value = 0.2; // safety limiter
+        master = ctx.createGain(); master.gain.value = 0;
+        master.connect(comp); comp.connect(lim); lim.connect(ctx.destination); SND.voices = [];
+        verb = ctx.createConvolver(); setTimeout(() => { verb.buffer = impulse(isTouch ? 3.5 : 5.5); }, 400);  // build the reverb after the tap has been answered
+        wet = ctx.createGain(); wet.gain.value = 0.55; dry = ctx.createGain(); dry.gain.value = 0.5;
+        const vlp = ctx.createBiquadFilter(); vlp.type = 'lowpass'; vlp.frequency.value = 900; verb.connect(vlp); vlp.connect(wet); wet.connect(master); dry.connect(master);
+        // gentle feedback echo
+        const dl = ctx.createDelay(2), fb = ctx.createGain(), lp = ctx.createBiquadFilter();
+        dl.delayTime.value = 0.62; fb.gain.value = 0.32; lp.type = 'lowpass'; lp.frequency.value = 600;
+        dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(verb);
+        SND.delayIn = dl;
+      }
+      function stopBed(t = 2.5) {
+        if (!bed) return; const b = bed; bed = null; const n = ctx.currentTime;
+        b.g.gain.cancelScheduledValues(n); b.g.gain.setValueAtTime(b.g.gain.value, n); b.g.gain.linearRampToValueAtTime(0, n + t);
+        setTimeout(() => b.nodes.forEach(o => { try { o.stop(); } catch (e) {} }), t * 1000 + 200);
+      }
+      function startBed(bd) {
+        stopBed(); if (!on || !bd || !bd.ok) return;
+        const n = ctx.currentTime, txc = bd.tx_count || 1, med = parseFloat(bd.medianFee);
+        const voices = Math.max(2, Math.min(4, Math.round(Math.log10(txc) * 1.1)));      // tx count -> density
+        const bright = isFinite(med) ? 180 + Math.min(1, Math.log2(1 + med) / 7) * 520 : 300; // median fee -> jas
+        const root = 41.2 * Math.pow(2, [0, 2, 4, 7, 9][bd.height % 5] / 12);              // key from block height
+        const g = ctx.createGain(); g.gain.value = 0; g.gain.linearRampToValueAtTime(0.36, n + 4);   // bed level (+10 dB vs. 0.11)
+        const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = bright; f.Q.value = 0.4;
+        f.connect(g); g.connect(dry); g.connect(verb);
+        const nodes = [], iv = [0, 7, 12, 0];
+        const sub = ctx.createOscillator(); sub.type = 'sine'; sub.frequency.value = root;
+        const sg = ctx.createGain(); sg.gain.value = 0.4; sub.connect(sg); sg.connect(g); sub.start(); nodes.push(sub);
+        for (let i = 0; i < voices; i++) for (const det of [-6, 6]) {
+          const o = ctx.createOscillator(); o.type = i < 2 ? 'sine' : 'triangle';
+          o.frequency.value = root * Math.pow(2, iv[i] / 12); o.detune.value = det + (Math.random() * 4 - 2);
+          const vg = ctx.createGain(); vg.gain.value = 0.16 / voices;
+          const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.03 + Math.random() * 0.07; lg.gain.value = 0.1 / voices;
+          lfo.connect(lg); lg.connect(vg.gain); o.connect(vg); vg.connect(f); o.start(); lfo.start(); nodes.push(o, lfo);
+        }
+        bed = { g, nodes };
+      }
+      function bell(t, vel = 1) {
+        if (!on || !t) return; const n = ctx.currentTime + 0.02;
+        if (SND.lastBell && n - SND.lastBell < 0.12) return; SND.lastBell = n;   // debounce double taps
+        SND.voices = SND.voices.filter(v => v.end > n);
+        while (SND.voices.length >= 3) { const v = SND.voices.shift(); v.out.gain.cancelScheduledValues(n); v.out.gain.setValueAtTime(v.out.gain.value, n); v.out.gain.linearRampToValueAtTime(0, n + 0.08); }  // voice limit
+        const hz = noteHz(feeStep(t.feeRate) + 1);                       // fee rate -> pitch (pentatonic)
+        const dur = 0.9 + Math.min(3.5, Math.log10(Math.max(60, t.vsize || 250)) * 0.8); // vsize -> length
+        const out = ctx.createGain(); out.gain.setValueAtTime(0, n);
+        SND.voices.push({ out, end: n + dur });
+        out.gain.linearRampToValueAtTime(0.5 * vel, n + 0.035); out.gain.exponentialRampToValueAtTime(0.0008, n + dur);
+        const blp = ctx.createBiquadFilter(); blp.type = 'lowpass'; blp.frequency.value = 650; blp.Q.value = 0.5; blp.connect(dry); blp.connect(verb); blp.connect(SND.delayIn); out.connect(blp);
+        [[1, 1], [2, 0.45], [3, 0.18], [4, 0.08]].forEach(([r, a]) => {                 // soft bass tone (harmonics for tablet speakers)
+          const o = ctx.createOscillator(); o.type = r === 1 ? 'triangle' : 'sine'; o.frequency.value = hz * r;
+          const og = ctx.createGain(); og.gain.setValueAtTime(a, n); og.gain.exponentialRampToValueAtTime(0.0005, n + dur / r);
+          o.connect(og); og.connect(out); o.start(n); o.stop(n + dur + 0.1);
+        });
+      }
+      function flash(im, i) {
+        const c = im.userData.parcels[i].color; im.setColorAt(i, c.clone().multiplyScalar(2.2)); im.instanceColor.needsUpdate = true;
+        setTimeout(() => { im.setColorAt(i, c); im.instanceColor.needsUpdate = true; }, 900);
+      }
+      function stopPlay() { if (playing) { clearTimeout(playing); playing = null; } $('btn-play').classList.remove('active'); }
+      function play() {
+        if (playing) return stopPlay();
+        if (!on) { if (!wanted) toggle(); else apply(); }
+        const hot = pickables.find(p => p.parent.userData.isCenter && p.material.userData.base);
+        if (!hot) return; const list = hot.userData.parcels.map((p, i) => ({ p, i })).sort((a, b) => (a.p.t.feeRate ?? 1e9) - (b.p.t.feeRate ?? 1e9));
+        let k = 0; $('btn-play').classList.add('active');
+        const step = () => { if (k >= list.length) return stopPlay(); const { p, i } = list[k++]; bell(p.t, 0.7); flash(hot, i); playing = setTimeout(step, 1100 + Math.random() * 500); };
+        step();
+      }
+      let wanted = true, started = false, vol = 0.5;
+      function setVol(v) { vol = v; if (ctx && on && !setVol.raf) setVol.raf = requestAnimationFrame(() => { setVol.raf = 0; const n = ctx.currentTime; master.gain.cancelScheduledValues(n); master.gain.setTargetAtTime(vol, n, 0.08); }); }  // smoothed, max once per frame
+      function apply() {
+        if (!ctx) init(); ctx.resume();
+        on = wanted; const n = ctx.currentTime;
+        master.gain.cancelScheduledValues(n); master.gain.setValueAtTime(master.gain.value, n);
+        master.gain.linearRampToValueAtTime(on ? vol : 0, n + (on ? 2 : 1.2));
+        if (on) startBed(curBd); else { stopPlay(); setTimeout(() => { if (!on) stopBed(0.1); }, 1300); }
+      }
+      function label() { $('btn-sound').textContent = wanted ? '♪ Sound: on' : '♪ Sound: off'; $('btn-sound').classList.toggle('active', wanted); }
+      function hideHint() { const h = $('sound-hint'); if (h) h.style.opacity = 0; }
+      function toggle() { wanted = !wanted; started = true; hideHint(); label(); apply(); }
+      function firstGesture(e) {
+        ['pointerdown', 'touchstart', 'keydown'].forEach(ev => window.removeEventListener(ev, firstGesture, true));
+        if (started) return; started = true; hideHint();
+        if (e.target && e.target.closest && e.target.closest('#btn-sound')) return; // the toggle click itself decides
+        if (wanted) apply();
+      }
+      ['pointerdown', 'touchstart', 'keydown'].forEach(ev => window.addEventListener(ev, firstGesture, true));
+      label();
+      return { toggle, play, tap: bell, block: (bd) => { curBd = bd; stopPlay(); if (on) startBed(bd); }, setVol, state: () => ({ vol, master: master && master.gain.value,  on, wanted, ctx: ctx && ctx.state, bed: !!bed }) };
+    })();
+    window.__snd = SND;
+    window.__dbg = { center: () => { const g = blockGroups.find(g => g.userData.isCenter); if (!g) return null; const v = g.position.clone().project(camera); return [(v.x * .5 + .5) * innerWidth, (-v.y * .5 + .5) * innerHeight]; }, side: () => { const g = blockGroups.find(g => !g.userData.isCenter && g.visible); if (!g) return null; const v = g.position.clone().project(camera); return [(v.x * .5 + .5) * innerWidth, (-v.y * .5 + .5) * innerHeight, g.userData.bd.height]; }, spiral: h => { const v = __ov.worldPos(h, new THREE.Vector3()).project(camera); return [(v.x * .5 + .5) * innerWidth, (-v.y * .5 + .5) * innerHeight]; } };
+    $('btn-sound').onclick = SND.toggle; $('btn-play').onclick = SND.play; $('btn-center-block').onclick = centerCurrentBlock;
+
+    // ================== INFO TOOLTIPS ==================
+    (() => {
+      const TIPS = {
+        'Transactions:': 'Total number of transactions confirmed in this block.',
+        'Size:': 'Raw size of the block in megabytes.',
+        'Total Fees:': 'Sum of all transaction fees in this block, paid to the miner (excludes the block subsidy).',
+        'Mined:': 'Time the block was mined (block timestamp, UTC).',
+        'ADDRESS:': 'Bitmap district address: block height + .bitmap.',
+        'MERKLE ROOT:': 'A single hash summarizing every transaction in the block; changing any transaction would change it.',
+        'DIFFICULTY:': 'How hard it was to find this block (T = trillion). Adjusted every 2,016 blocks.',
+        'MEDIAN FEE:': 'Median fee rate of the transactions in this block (sat/vB), from mempool.space.',
+        'VIEW MODE:': 'Current view: block gallery or transaction anatomy (visualization).',
+        'PARCEL ID:': 'Transaction index within the block + block height + .bitmap.',
+        'TYPE:': 'Transaction type (coinbase, legacy, SegWit/Taproot) and its real number of inputs and outputs. If the witness contains a real Ordinals inscription envelope, it shows Inscription (content type, size in bytes); its content is decoded straight from the witness bytes and shown in the hologram – only real inscriptions get a hologram.',
+        'VALUE:': 'Total value of all outputs of this transaction.',
+        'VIRTUAL SIZE:': 'Space the transaction takes in the block (vbytes). It sets the parcel size.',
+        'FEE:': 'Fee paid to the miner (inputs minus outputs).',
+        'FEE RATE:': 'Fee divided by virtual size (sat/vB). It sets the parcel color, height, glow and sound pitch.'
+      };
+      document.querySelectorAll('.meta-row > span:first-child').forEach(sp => {
+        const t = TIPS[sp.textContent.trim()]; if (t) sp.insertAdjacentHTML('beforeend', `<i class="info" data-tip="${t}">i</i>`);
+      });
+      const tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip);
+      let openEl = null;
+      function show(el) {
+        openEl && openEl.classList.remove('open'); openEl = el; el.classList.add('open');
+        tip.textContent = el.dataset.tip; tip.classList.add('show');
+        const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+        let x = Math.min(innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2));
+        let y = r.top - h - 8; if (y < 8) y = r.bottom + 8;
+        tip.style.left = x + 'px'; tip.style.top = y + 'px';
+      }
+      function hide() { tip.classList.remove('show'); openEl && openEl.classList.remove('open'); openEl = null; }
+      document.addEventListener('pointerover', e => { const el = e.target.closest && e.target.closest('i.info'); if (el && e.pointerType === 'mouse') show(el); });
+      document.addEventListener('pointerout', e => { const el = e.target.closest && e.target.closest('i.info'); if (el && e.pointerType === 'mouse' && openEl === el) hide(); });
+      document.addEventListener('pointerdown', e => {
+        const el = e.target.closest && e.target.closest('i.info');
+        if (el && e.pointerType !== 'mouse') { e.preventDefault(); openEl === el ? hide() : show(el); }
+        else if (!el) hide();
+      }, true);
+      window.__tips = { show, hide, count: () => document.querySelectorAll('i.info').length };
+    })();
+</script>
+<div id="sig" aria-hidden="true">Created with GrokBot</div>
+<script>(function(){const d=document.getElementById('bottom-center');const h=document.createElement('button');h.id='dock-handle';h.type='button';h.innerHTML='Controls <span class="arr">▴</span>';d.appendChild(h);
+h.addEventListener('click',e=>{e.stopPropagation();d.classList.toggle('open');});
+document.addEventListener('pointerdown',e=>{if(d.classList.contains('open')&&!d.contains(e.target))d.classList.remove('open');});
+  const chrome = ['top-left','bottom-left','bottom-right','bottom-center'];
+  const hide = () => {
+    if (chrome.some(id => { const el = document.getElementById(id); return el && el.matches(':hover'); })) {
+      setTimeout(hide, 1500);
+      return;
+    }
+    document.body.classList.add('chrome-away');
+    d.classList.remove('open');
+  };
+  setTimeout(hide, 7000);})();</script>
+<!-- ===== v11: optional female guide layer (2D overlay, read-only; never takes canvas clicks) ===== -->
+<style>
+  #guide-layer { position:fixed; right:18px; top:162px; z-index:9; pointer-events:none; user-select:none; opacity:0; transform:translateY(8px); transition:opacity .9s ease, transform .9s ease; display:flex; align-items:flex-start; gap:10px; flex-direction:row-reverse; }
+  #guide-layer * { pointer-events:none !important; }
+  #guide-layer.show { opacity:1; transform:none; }
+  #guide-layer.hide-now { transition:opacity .12s linear, transform .12s linear; }
+  #guide-fig { width:230px; height:auto; display:block; filter:drop-shadow(0 0 18px rgba(255,150,40,.18)); }
+  #guide-fig.profile { width:260px; }
+  #guide-fig.v14d { width:220px; }
+  #guide-fig.v14w { width:320px; }
+  #guide-card { margin-top:34px; max-width:250px; padding:9px 12px; font:11px/1.45 'JetBrains Mono', ui-monospace, monospace; color:#ffe2a6; background:rgba(30,16,3,.62); border:1px solid rgba(255,190,90,.55); border-radius:6px; box-shadow:0 0 22px rgba(255,160,50,.25), inset 0 0 18px rgba(255,170,60,.12); backdrop-filter:blur(2px); }
+  #guide-card .gc-link { position:static; z-index:auto; backdrop-filter:none; -webkit-backdrop-filter:none; border-radius:0; color:#ffd27d; text-decoration:underline; pointer-events:none; cursor:pointer; background:none; border:0; padding:0; box-shadow:none; }
+  #guide-layer.show #guide-card .gc-link { pointer-events:auto !important; }
+  #guide-card .gc-h { font-size:12px; letter-spacing:.14em; color:#ffd27d; margin-bottom:4px; text-shadow:0 0 8px rgba(255,180,60,.7); }
+  #guide-card .gc-r { display:flex; gap:6px; } #guide-card .gc-r b { color:#c9a46a; font-weight:normal; flex-shrink:0; }
+  #guide-card .gc-v { word-break:break-all; }
+  #guide-card.hint { font-size:12px; }
+  #guide-toggle { position:fixed; right:24px; top:134px; z-index:11; font:10px monospace; color:#ffd27a; background:rgba(20,12,4,.75); border:1px solid rgba(245,166,35,.6); border-radius:12px; padding:3px 9px; cursor:pointer; opacity:.75; box-shadow:none; backdrop-filter:none; -webkit-backdrop-filter:none; pointer-events:auto; }
+  #guide-toggle:hover { opacity:1; }
+  @media (max-width: 900px) { #guide-fig { width:150px; } #guide-fig.profile { width:190px; } #guide-fig.v14d { width:150px; } #guide-fig.v14w { width:220px; } #guide-card { max-width:180px; font-size:10px; } }
+  @media (max-width: 600px) { #guide-layer { display:none; } }
+</style>
+<div id="guide-layer" aria-hidden="true"><img id="guide-fig" alt="" src="guide/v14/d1.webp"><div id="guide-card"></div></div>
+<button id="guide-toggle" class="panel" type="button" title="Show / hide the guide (appears only when idle)">Guide: on</button>
+<script>
+(function () {
+  const IDLE_MS = 0, KEY = 'bitmapGuideV14';
+  const layer = document.getElementById('guide-layer'), fig = document.getElementById('guide-fig'), card = document.getElementById('guide-card'), btn = document.getElementById('guide-toggle');
+  ['d1','d2','w1','w2','w3'].forEach(f => { new Image().src = 'guide/v14/' + f + '.webp'; });
+  let enabled = true; try { enabled = localStorage.getItem(KEY) !== 'off'; } catch (e) {}
+  let lastAct = performance.now(), visible = false, lastCam = '', camStill = performance.now(), down = 0;
+  const label = () => { btn.textContent = enabled ? 'Guide: on' : 'Guide: off'; };
+  label();
+  btn.addEventListener('click', e => { e.stopPropagation(); enabled = !enabled; try { localStorage.setItem(KEY, enabled ? 'on' : 'off'); } catch (er) {} label(); if (!enabled) hide(); lastAct = performance.now(); });
+  function hide() { if (!visible && !layer.classList.contains('show')) return; layer.classList.add('hide-now'); layer.classList.remove('show'); visible = false; }
+  const act = () => { lastAct = performance.now(); hide(); };
+  // passive, read-only capture listeners: they never stop or alter the page's own handlers
+  ['pointerdown', 'wheel', 'keydown', 'touchstart'].forEach(t => window.addEventListener(t, e => { if (e.target && e.target.closest && e.target.closest('.gc-link')) return; if (t === 'pointerdown') down++; act(); }, { capture: true, passive: true }));
+  ['pointerup', 'pointercancel'].forEach(t => window.addEventListener(t, () => { down = Math.max(0, down - 1); lastAct = performance.now(); }, { capture: true, passive: true }));
+  const $ = id => document.getElementById(id);
+  const txt = id => { const el = $(id); return el ? el.textContent.trim() : ''; };
+  function row(k, v) { const r = document.createElement('div'); r.className = 'gc-r'; const b = document.createElement('b'); b.textContent = k; const s = document.createElement('span'); s.className = 'gc-v'; s.textContent = v; r.append(b, s); return r; }
+  function busy() {
+    const ov = window.__ov;
+    if (down > 0) return true;
+    if (ov && ov.st && (ov.st.flight || ov.st.scrub !== null)) return true;
+    if (window.__flyState === 'loading') return true;
+    if (document.getElementById('loader') && getComputedStyle(document.getElementById('loader')).display !== 'none' && getComputedStyle(document.getElementById('loader')).opacity !== '0') return true;
+    let c = ''; try { const g = window.__camGet && window.__camGet(); c = g ? g.p.join(',') + '|' + g.t.join(',') : ''; } catch (e) {}
+    if (c !== lastCam) { lastCam = c; camStill = performance.now(); }
+    return false;      // instant mode: no wait for camera to settle
+  }
+  const FIGS = ['d1','d2','w1','w2','w3']; let lastFig = '';
+  function pickFig() { let f; do { f = FIGS[Math.floor(Math.random() * FIGS.length)]; } while (f === lastFig); lastFig = f; fig.src = 'guide/v14/' + f + '.webp'; fig.className = f[0] === 'd' ? 'v14d' : 'v14w'; }
+  function fill() {
+    // read the state the page already shows (Parcel Inspector DOM); nothing is invented
+    const insc = $('insp-insc'), selected = insc && insc.style.display !== 'none';
+    card.replaceChildren(); card.className = '';
+    if (selected) {
+      const a = insc.querySelector('a[href*="ordinals.com/inscription/"]');
+      const pid = txt('insp-id');
+      const h = document.createElement('div'); h.className = 'gc-h'; h.textContent = 'SATOSHI INSPECTOR'; card.append(h);
+      card.append(row('PARCEL:', pid));
+      if (a) {
+        const lab = insc.textContent.split(' – ')[0].trim();
+        const id = (a.getAttribute('href') || '').split('/inscription/')[1] || '';
+        card.append(row('INSC.:', lab));
+        if (id) card.append(row('ID:', id.length > 22 ? id.slice(0, 10) + '…' + id.slice(-8) : id));
+        { const r = row('LINK:', ''); const l = document.createElement('a'); l.className = 'gc-link panel'; l.href = a.href; l.target = '_blank'; l.rel = 'noopener'; l.textContent = a.textContent.trim(); r.lastChild.replaceWith(l); card.append(r); }
+        pickFig();
+      } else {
+        card.append(row('TYPE:', txt('insp-type')));
+        card.append(row('', insc.textContent.trim()));
+        pickFig();
+      }
+    } else {
+      card.className = 'hint';
+      const ov = window.__ov, entry = ov && ov.st && ov.st.entry;
+      const name = txt('ui-bitmap-name');
+      if (!entry && name && name !== '…') { const h = document.createElement('div'); h.className = 'gc-h'; h.textContent = name; card.append(h); }
+      const p = document.createElement('div'); p.textContent = entry ? 'Click the spiral to fly to a block, then click a block or a parcel to inspect it' : 'Click a block or a parcel to inspect it'; card.append(p);
+      pickFig();
+    }
+  }
+  setInterval(() => {
+    const b = busy();
+    if (!enabled || visible || document.hidden) return;
+    if (performance.now() - lastAct < IDLE_MS || b) return;
+    fill(); layer.classList.remove('hide-now'); layer.classList.add('show'); visible = true;
+  }, 400);
+  window.__guide = { visible: () => visible, enabled: () => enabled };
+})();
+</script>
+</body>
+</html>

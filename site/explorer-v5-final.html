@@ -1,0 +1,1131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Bitmap Gallery | On-Chain 3D Explorer v5</title>
+  <style>
+    :root {
+      --gold: #f5a623;
+      --gold-bright: #ffd27d;
+      --bg-panel: rgba(14, 11, 8, 0.78);
+      --border-gold: rgba(245, 166, 35, 0.35);
+      --text-main: #f3e9d2;
+      --text-dim: #9e8f75;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body, html { width: 100%; height: 100%; overflow: hidden; background: #030201; font-family: 'Segoe UI', Roboto, Helvetica, monospace; color: var(--text-main); }
+    #canvas-container { width: 100%; height: 100%; position: absolute; top: 0; left: 0; z-index: 1; }
+
+    /* Glassmorphism UI Panels */
+    .panel {
+      position: absolute;
+      z-index: 10;
+      background: var(--bg-panel);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-gold);
+      border-radius: 6px;
+      padding: 16px 20px;
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.8), inset 0 0 15px rgba(245, 166, 35, 0.05);
+      pointer-events: auto;
+    }
+
+    /* Top Left Header */
+    #top-left { top: 24px; left: 24px; min-width: 280px; border-left: 3px solid var(--gold); }
+    #top-left h1 { font-size: 22px; font-weight: 600; letter-spacing: 1px; color: var(--gold-bright); margin-bottom: 2px; }
+    #top-left .subtitle { font-size: 15px; color: var(--gold); margin-bottom: 12px; font-family: monospace; }
+    .meta-row { display: flex; justify-content: space-between; font-size: 12px; margin: 4px 0; color: var(--text-dim); }
+    .meta-row span:last-child { color: var(--text-main); font-family: monospace; }
+
+    /* Bottom Left Telemetry */
+    #bottom-left { bottom: 24px; left: 24px; width: 280px; }
+    .panel-title { font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--gold); margin-bottom: 10px; border-bottom: 1px solid rgba(245,166,35,0.2); padding-bottom: 6px; }
+
+    /* Bottom Right Inspector */
+    #bottom-right { bottom: 24px; right: 24px; width: 310px; transition: opacity 0.3s, transform 0.3s; }
+    .meta-row > span:first-child:not(:last-child) { white-space:nowrap; flex-shrink:0; margin-right:8px; }
+    .meta-row > span:last-child:not(:first-child) { text-align:right; }
+    i.info { display:inline-flex; align-items:center; justify-content:center; width:13px; height:13px; margin-left:5px; border-radius:50%; border:1px solid rgba(255,210,125,.55); color:var(--gold-bright); font:italic 600 9px Georgia,serif; cursor:help; vertical-align:middle; opacity:.65; transition:opacity .2s, background .2s; user-select:none; -webkit-tap-highlight-color:transparent; }
+    i.info:hover, i.info.open { opacity:1; background:rgba(255,210,125,.15); }
+    #tip { position:fixed; z-index:50; max-width:260px; padding:8px 11px; font:12px/1.4 'Segoe UI',system-ui,sans-serif; color:#f5e6c4; background:rgba(18,13,6,.88); border:1px solid rgba(255,210,125,.4); border-radius:8px; box-shadow:0 6px 24px rgba(0,0,0,.5),0 0 12px rgba(245,166,35,.15); backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); pointer-events:none; opacity:0; transition:opacity .15s; }
+    #tip.show { opacity:1; }
+    .tx-hash { font-family: monospace; font-size: 11px; color: var(--gold-bright); word-break: break-all; margin: 6px 0; background: rgba(245,166,35,0.08); padding: 6px; border-radius: 4px; }
+    .btn-action {
+      margin-top: 10px; width: 100%; padding: 8px 12px;
+      background: linear-gradient(135deg, rgba(245,166,35,0.25), rgba(212,115,10,0.4));
+      border: 1px solid var(--gold); color: var(--gold-bright);
+      font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
+      cursor: pointer; border-radius: 4px; transition: all 0.2s;
+    }
+    .btn-action:hover { background: var(--gold); color: #000; box-shadow: 0 0 15px var(--gold); }
+
+    /* Bottom Center Navigation */
+    #bottom-center {
+      bottom: 24px; left: 50%; transform: translateX(-50%);
+      display: flex; flex-direction: column; gap: 10px; width: 520px; max-width: 90vw;
+    }
+    .nav-controls { display: flex; gap: 8px; align-items: center; }
+    .nav-controls input {
+      flex: 1; background: rgba(0,0,0,0.5); border: 1px solid var(--border-gold);
+      color: var(--gold-bright); padding: 8px 12px; border-radius: 4px; font-family: monospace; font-size: 13px; outline: none;
+    }
+    .nav-controls input:focus { border-color: var(--gold-bright); box-shadow: 0 0 8px rgba(245,166,35,0.3); }
+    .nav-btn {
+      background: rgba(245,166,35,0.12); border: 1px solid var(--border-gold);
+      color: var(--text-main); padding: 8px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; transition: 0.2s;
+    }
+    .nav-btn:hover, .nav-btn.active { background: var(--gold); color: #000; font-weight: 600; }
+
+    /* Floating 3D Labels */
+    .block-label {
+      position: absolute; z-index: 5; pointer-events: none;
+      font-family: monospace; font-size: 14px; color: var(--gold-bright);
+      text-shadow: 0 0 10px rgba(245,166,35,0.8), 0 2px 4px #000;
+      transform: translate(-50%, -100%);
+      transition: opacity 0.2s;
+    }
+    .block-label .sub { font-size: 10px; color: var(--text-dim); display: block; text-align: center; }
+
+    #status-badge {
+      position: absolute; top: 24px; right: 24px; z-index: 10;
+      font-size: 11px; font-family: monospace; padding: 6px 12px;
+      border-radius: 20px; background: rgba(20, 15, 10, 0.8);
+      border: 1px solid var(--border-gold); color: var(--gold-bright);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #2ecc71; box-shadow: 0 0 8px #2ecc71; }
+    .dot.loading { background: #f39c12; box-shadow: 0 0 8px #f39c12; animation: pulse 1s infinite; }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    #hint {
+      position: absolute; top: 70px; right: 24px; z-index: 10;
+      font-size: 11px; color: var(--text-dim); text-align: right; pointer-events: none;
+    }
+    #canvas-container canvas { touch-action: none; }
+    .nav-btn, .btn-action { touch-action: manipulation; }
+    @media (max-width: 1100px) {
+      #top-left { min-width: 0; padding: 10px 12px; }
+      #top-left h1 { font-size: 17px; }
+      #bottom-left { display: none; }
+      #bottom-right { width: 250px; bottom: 150px; padding: 10px 12px; }
+      #bottom-center { width: 96vw; bottom: 10px; padding: 10px; }
+      .nav-btn { padding: 10px 10px; }
+    }
+    @media (max-width: 700px) { #bottom-right { left: 8px; right: 8px; width: auto; bottom: 170px; } }
+    #loader { position:absolute; inset:0; z-index:20; display:flex; align-items:center; justify-content:center; pointer-events:none; font-family:monospace; color:var(--gold-bright); letter-spacing:3px; font-size:13px; text-shadow:0 0 12px rgba(245,166,35,.8); transition:opacity 1.2s; }
+    #insp-insc img { max-width:100%; max-height:120px; display:block; margin-top:4px; image-rendering:pixelated; border:1px solid var(--border-gold); }
+    #insp-insc a { color:var(--gold-bright); }
+    #fps { position:absolute; bottom:4px; right:6px; z-index:11; font:10px monospace; color:var(--text-dim); pointer-events:none; }
+  </style>
+</head>
+<body>
+
+  <div id="canvas-container"></div>
+  <div id="sound-hint" style="position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:20;pointer-events:none;font-size:12px;letter-spacing:.08em;color:#f2d684;background:rgba(10,8,4,.6);border:1px solid rgba(242,214,132,.35);border-radius:16px;padding:6px 14px;transition:opacity 1.2s">♪ Tap anywhere to start sound</div>
+  <div id="loader">LOADING REAL BITCOIN DATA…</div>
+  <div id="fps"></div>
+
+  <!-- Floating Labels Container -->
+  <div id="labels-container"></div>
+  <div id="micro-note" class="panel" style="display:none; top:110px; right:24px; max-width:340px; font-size:12px; color:var(--gold-bright);"></div>
+
+  <div id="status-badge">
+    <div class="dot" id="status-dot"></div>
+    <span id="status-text">MEMPOOL.SPACE API: READY</span>
+  </div>
+  <div id="hint">
+    Tap / click a parcel to slide out its 3D drawer<br>
+    Button bottom right = transaction anatomy (visualization)<br>Color &amp; glow = real fee rate (sat/vB)<br>← / → keys or swipe = fly along the chain
+  </div>
+
+  <!-- Top Left -->
+  <div class="panel" id="top-left">
+    <h1 id="ui-block-title">BLOCK #767,779</h1>
+    <div class="subtitle" id="ui-bitmap-name">767779.bitmap</div>
+    <div class="meta-row"><span>Transactions:</span><span id="ui-tx-count">…</span></div>
+    <div class="meta-row"><span>Size:</span><span id="ui-size">…</span></div>
+    <div class="meta-row"><span>Total Fees:</span><span id="ui-fees">…</span></div>
+    <div class="meta-row"><span>Mined:</span><span id="ui-date">…</span></div>
+  </div>
+
+  <!-- Bottom Left Telemetry -->
+  <div class="panel" id="bottom-left">
+    <div class="panel-title">District Telemetry</div>
+    <div class="meta-row"><span>ADDRESS:</span><span id="tel-addr">767779.bitmap</span></div>
+    <div class="meta-row"><span>MERKLE ROOT:</span><span id="tel-merkle">…</span></div>
+    <div class="meta-row"><span>DIFFICULTY:</span><span id="tel-diff">…</span></div>
+    <div class="meta-row"><span>MEDIAN FEE:</span><span id="tel-medfee">…</span></div>
+    <div class="meta-row"><span>VIEW MODE:</span><span id="tel-mode" style="color:var(--gold-bright)">DISTRICT GALLERY</span></div>
+  </div>
+
+  <!-- Bottom Center Navigation -->
+  <div class="panel" id="bottom-center">
+    <div class="nav-controls">
+      <button class="nav-btn" id="btn-prev" title="Previous block – glides along the chain (← key, or swipe right on touch)">◀ Prev</button>
+      <input type="text" id="input-block" value="767779" placeholder="Block height (e.g. 100000, 767779, 840000)...">
+      <button class="nav-btn" id="btn-go">Load Block</button>
+      <button class="nav-btn" id="btn-next" title="Next block – glides along the chain (→ key, or swipe left on touch)">Next ▶</button>
+    </div>
+    <div class="nav-controls" style="justify-content: space-between;">
+      <div style="display:flex; gap:6px;">
+        <button class="nav-btn" onclick="loadBlockSequence(100000)">#100,000 (2011)</button>
+        <button class="nav-btn active" onclick="loadBlockSequence(767779)">#767,779 (2022)</button>
+        <button class="nav-btn" onclick="loadBlockSequence(777777)" title="Feb 2023 block: the first 600 loaded transactions include ~88 real image inscriptions (PNG/WebP/SVG/JPEG) and ~19 text inscriptions">#777,777 (Inscriptions)</button>
+        <button class="nav-btn" onclick="loadBlockSequence(840000)">#840,000 (Halving)</button>
+      </div>
+      <div style="display:flex; gap:6px;"><button class="nav-btn" id="btn-copy" title="Copy a link that opens this block (URL ending in #height)">🔗 Copy link</button>
+      <button class="nav-btn" id="btn-reset-cam">Reset Camera</button></div>
+    </div>
+    <div class="nav-controls" style="gap:6px;">
+        <button class="nav-btn" id="btn-sound" style="flex:1" title="Sound generated from real block data">♪ Sound: off</button>
+        <button class="nav-btn" id="btn-play" style="flex:1" title="Plays the high-fee transactions">▶ Play the block</button>
+        <input type="range" id="vol" min="0" max="1" step="0.01" value="0.8" title="Volume" aria-label="Volume" style="width:90px;accent-color:#f5a623;align-self:center">
+      </div>
+      <div style="font-size:10px;opacity:.6;text-align:center;margin-top:-4px;line-height:1.3">Sound is derived from real data: pitch = fee rate · length = vsize · drone density / brightness = tx count / median fee</div>
+  </div>
+
+  <!-- Bottom Right Parcel Inspector -->
+  <div class="panel" id="bottom-right">
+    <div class="panel-title" id="insp-header">Parcel Inspector</div>
+    <div class="meta-row"><span>PARCEL ID:</span><span id="insp-id" style="color:var(--gold-bright)">…</span></div>
+    <div class="meta-row"><span>TYPE:</span><span id="insp-type">…</span></div>
+    <div class="meta-row"><span>VALUE:</span><span id="insp-val">…</span></div>
+    <div class="meta-row"><span>VIRTUAL SIZE:</span><span id="insp-vsize">…</span></div>
+    <div class="meta-row"><span>FEE:</span><span id="insp-fee">…</span></div>
+    <div class="meta-row"><span>FEE RATE:</span><span id="insp-feerate">…</span></div>
+    <div style="position:relative"><div class="tx-hash" id="insp-txid" style="padding-right:22px">TXID: …</div><i class="info" data-tip="Transaction ID – the unique hash of this transaction. Click it to open the transaction on mempool.space." style="position:absolute;right:5px;top:6px;margin:0">i</i></div>
+    <div class="meta-row" style="font-size:10px"><span id="insp-note">Tap / click a parcel</span></div>
+    <div id="insp-insc" style="display:none;margin-top:6px;font-size:11px"></div>
+    <button class="btn-action" id="btn-micro-zoom">Transaction Anatomy (visualization)</button>
+  </div>
+
+  <!-- Three.js & Postprocessing via CDN -->
+    <script type="importmap">
+    { "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    // ================== CONFIG ==================
+    const API = 'https://mempool.space/api';
+    const NA = 'data unavailable';
+    const CENTER_TXS = 600;      // real txs for the middle block
+    const NEIGHBOUR_TXS = 150;   // real txs for neighbours
+    const CUBE = 10.5;
+    const isTouch = matchMedia('(pointer: coarse)').matches;
+
+    // ================== RENDERER / SCENE ==================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x030201, 0.0105);
+    const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 1200);
+    camera.position.set(60, 55, 190);
+    const renderer = new THREE.WebGLRenderer({ antialias: !isTouch, powerPreference: 'high-performance' });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+    container.appendChild(renderer.domElement);
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true; controls.dampingFactor = 0.06;
+    controls.maxDistance = 110; controls.minDistance = 3; controls.enabled = false;
+
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera));
+    const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.32, 0.4, 0.9);
+    composer.addPass(bloom);
+    composer.addPass(new OutputPass());
+
+    scene.add(new THREE.AmbientLight(0xffd9a0, 0.25));
+    const key = new THREE.DirectionalLight(0xffb85c, 2.6); key.position.set(30, 40, 35); scene.add(key);
+    const rim = new THREE.DirectionalLight(0xff6a1a, 1.6); rim.position.set(-35, -10, -30); scene.add(rim);
+    const fillL = new THREE.PointLight(0xffa040, 40, 60, 2); fillL.position.set(0, 6, 16); scene.add(fillL);
+
+    // ================== WEATHERED METAL TEXTURES ==================
+    function weatheredCanvas(size, mode) {
+      const c = document.createElement('canvas'); c.width = c.height = size;
+      const g = c.getContext('2d');
+      const img = g.createImageData(size, size);
+      for (let i = 0; i < img.data.length; i += 4) {
+        const v = mode === 'rough' ? 110 + Math.random() * 70 : 225 + Math.random() * 30;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = v; img.data[i + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+      // grime / oxidation blotches
+      for (let i = 0; i < 26; i++) {
+        const x = Math.random() * size, y = Math.random() * size, r = 10 + Math.random() * size * 0.18;
+        const grd = g.createRadialGradient(x, y, 0, x, y, r);
+        const a = mode === 'rough' ? 0.3 : 0.16;
+        grd.addColorStop(0, mode === 'rough' ? `rgba(255,255,255,${a})` : `rgba(60,35,15,${a})`);
+        grd.addColorStop(1, 'rgba(0,0,0,0)');
+        g.fillStyle = grd; g.fillRect(0, 0, size, size);
+      }
+      // fine scratches
+      g.lineWidth = 1;
+      for (let i = 0; i < 140; i++) {
+        g.strokeStyle = mode === 'rough' ? `rgba(30,30,30,${0.25 + Math.random() * 0.4})` : `rgba(255,245,220,${0.1 + Math.random() * 0.25})`;
+        const x = Math.random() * size, y = Math.random() * size, a = Math.random() * Math.PI, l = 8 + Math.random() * 60;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      if (mode === 'albedo') t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+    const texAlbedo = weatheredCanvas(256, 'albedo');
+    const texRough = weatheredCanvas(256, 'rough');
+
+    const parcelGeo = new THREE.BoxGeometry(1, 1, 1);
+    function makeMetal(emissive = 0x000000, emissiveIntensity = 0) {
+      return new THREE.MeshStandardMaterial({
+        color: 0xffffff, map: texAlbedo, roughnessMap: texRough, bumpMap: texRough, bumpScale: 0.25,
+        metalness: 0.88, roughness: 0.5, envMapIntensity: 1.25, emissive, emissiveIntensity
+      });
+    }
+
+    // ================== STARFIELD + DUST ==================
+    (function stars() {
+      const n = isTouch ? 1800 : 3200, pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        pos[i * 3] = (Math.random() - 0.5) * 320; pos[i * 3 + 1] = (Math.random() - 0.5) * 200; pos[i * 3 + 2] = (Math.random() - 0.5) * 260 - 30;
+        const k = 0.4 + Math.random() * 0.6; col[i * 3] = k; col[i * 3 + 1] = k * (0.7 + Math.random() * 0.25); col[i * 3 + 2] = k * (0.35 + Math.random() * 0.3);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      const s = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.32, vertexColors: true, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
+      s.name = 'stars'; scene.add(s);
+    })();
+    const starSystem = scene.getObjectByName('stars');
+
+    // ================== HELPERS ==================
+    const $ = id => document.getElementById(id);
+    const setText = (id, t) => { $(id).textContent = t; };
+    const fmtBtc = sats => (sats / 1e8).toFixed(8);
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    async function getJson(url, tries = 3) {
+      for (let i = 0; i < tries; i++) {
+        const r = await fetch(url).catch(() => null);
+        if (r && r.ok) return r.json();
+        if (r && r.status !== 429 && r.status < 500) throw new Error(`HTTP ${r.status}`);
+        await sleep(800 * (i + 1));
+      }
+      throw new Error('fetch failed ' + url);
+    }
+    async function pool(tasks, n) {
+      const out = new Array(tasks.length); let i = 0;
+      await Promise.all(Array.from({ length: n }, async () => { while (i < tasks.length) { const k = i++; try { out[k] = await tasks[k](); } catch (e) { out[k] = null; } } }));
+      return out;
+    }
+    function hexToAscii(h) { let s = ''; for (let i = 0; i < h.length; i += 2) s += String.fromCharCode(parseInt(h.substr(i, 2), 16)); return s; }
+
+    // Ordinals envelope: OP_FALSE OP_IF PUSH3 "ord" <tag/value pushes> OP_0 <body pushes> OP_ENDIF
+    // Parsed directly from the real witness bytes (no ordinals.com needed).
+    function hexToBytes(h) { const u = new Uint8Array(h.length >> 1); for (let i = 0; i < u.length; i++) u[i] = parseInt(h.substr(i * 2, 2), 16); return u; }
+    function parseEnvelope(hex) {
+      let k = hex.indexOf('0063036f7264');
+      while (k >= 0 && k % 2) k = hex.indexOf('0063036f7264', k + 1);
+      if (k < 0) return null;
+      const b = hexToBytes(hex.slice(k + 12)); const pushes = []; let i = 0, ok = false;
+      while (i < b.length) {
+        const op = b[i++]; let n;
+        if (op === 0x68) { ok = true; break; }
+        if (op === 0) { pushes.push(new Uint8Array(0)); continue; }
+        if (op <= 0x4b) n = op;
+        else if (op === 0x4c) { n = b[i]; i += 1; }
+        else if (op === 0x4d) { n = b[i] | (b[i + 1] << 8); i += 2; }
+        else if (op === 0x4e) { n = (b[i] | (b[i + 1] << 8) | (b[i + 2] << 16)) + b[i + 3] * 16777216; i += 4; }
+        else if (op >= 0x51 && op <= 0x60) { pushes.push(new Uint8Array([op - 0x50])); continue; }
+        else return { contentType: null, body: null, encoding: null, malformed: true };
+        if (i + n > b.length) return { contentType: null, body: null, encoding: null, malformed: true };
+        pushes.push(b.subarray(i, i + n)); i += n;
+      }
+      let contentType = null, encoding = null, body = null;
+      for (let j = 0; j < pushes.length; j += 2) {
+        const tag = pushes[j];
+        if (tag.length === 0) {           // OP_0 => body follows
+          const parts = pushes.slice(j + 1), len = parts.reduce((a, x) => a + x.length, 0);
+          body = new Uint8Array(len); let o = 0; for (const x of parts) { body.set(x, o); o += x.length; }
+          break;
+        }
+        const val = pushes[j + 1]; if (!val) break;
+        if (tag.length === 1 && tag[0] === 1) contentType = new TextDecoder('latin1').decode(val);
+        if (tag.length === 1 && tag[0] === 9) encoding = new TextDecoder('latin1').decode(val);
+      }
+      return { contentType, body, encoding, malformed: !ok };
+    }
+    function detectInscription(tx) {
+      for (const vin of tx.vin) for (const w of (vin.witness || [])) {
+        const env = parseEnvelope(w);
+        if (env) return { id: tx.txid + 'i0', ...env, size: env.body ? env.body.length : 0 };
+      }
+      return null;
+    }
+    const IMG_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'image/svg+xml', 'image/avif'];
+    function inscKind(ins) {
+      if (!ins || !ins.body || ins.encoding) return 'none';
+      const ct = (ins.contentType || '').split(';')[0].trim().toLowerCase();
+      if (IMG_TYPES.includes(ct)) return 'image';
+      if (ct.startsWith('text/plain') || ct === 'application/json' || ct === 'text/markdown') return 'text';
+      return 'none';
+    }
+    function inscLabel(ins) { return `Inscription (${ins.contentType || 'unknown type'}, ${ins.size.toLocaleString('en-US')} bytes)`; }
+
+    // ================== DATA ==================
+    const blockCache = new Map();
+    async function fetchBlock(height, maxTxs) {
+      const ck = height + ':' + maxTxs;
+      if (blockCache.has(ck)) return blockCache.get(ck);
+      try {
+        const hr = await fetch(`${API}/block-height/${height}`);
+        if (!hr.ok) throw new Error('block not found');
+        const hash = (await hr.text()).trim();
+        const info = await getJson(`${API}/v1/block/${hash}`);
+        const pages = Math.min(Math.ceil(maxTxs / 25), Math.ceil(info.tx_count / 25));
+        const res = await pool(Array.from({ length: pages }, (_, p) => () => getJson(`${API}/block/${hash}/txs/${p * 25}`)), 4);
+        const raw = [];
+        for (const r of res) { if (!r) break; raw.push(...r); }  // keep only the contiguous, verified prefix
+        const transactions = raw.map((tx, idx) => {
+          const outSats = tx.vout.reduce((a, o) => a + (o.value || 0), 0);
+          const vsize = Math.ceil((tx.weight || tx.size * 4) / 4);
+          const isCoinbase = idx === 0;
+          const fee = isCoinbase ? 0 : (typeof tx.fee === 'number' ? tx.fee : null);
+          const hasWitness = tx.vin.some(v => v.witness && v.witness.length);
+          return {
+            txIndex: idx, txid: tx.txid, isCoinbase, vsize, fee,
+            feeRate: (!isCoinbase && fee !== null && vsize) ? fee / vsize : null,
+            outSats, vinCount: tx.vin.length, voutCount: tx.vout.length,
+            vouts: tx.vout.map(v => v.value || 0), hasWitness,
+            inscription: isCoinbase ? null : detectInscription(tx)
+          };
+        });
+        const ex = info.extras || {};
+        const d = {
+          ok: true, height: info.height, hash, tx_count: info.tx_count, size: info.size, timestamp: info.timestamp,
+          difficulty: info.difficulty, merkle_root: info.merkle_root,
+          fees: typeof ex.totalFees === 'number' ? fmtBtc(ex.totalFees) + ' BTC' : NA,
+          medianFee: typeof ex.medianFee === 'number' ? ex.medianFee.toFixed(1) + ' sat/vB' : NA,
+          transactions
+        };
+        if (transactions.length) blockCache.set(ck, d);
+        return d;
+      } catch (e) {
+        console.warn('mempool.space:', height, e.message);
+        return { ok: false, height, transactions: [] };
+      }
+    }
+
+    // ================== LAYOUT ==================
+    function mondrian(items, x, y, w, h) {
+      const out = [];
+      (function rec(list, rx, ry, rw, rh) {
+        if (!list.length) return;
+        if (list.length === 1) { out.push({ it: list[0], x: rx, y: ry, w: rw, h: rh }); return; }
+        const tot = list.reduce((a, b) => a + b.w, 0);
+        let acc = 0, s = 1;
+        for (let i = 0; i < list.length; i++) { acc += list[i].w; if (acc >= tot / 2) { s = Math.max(1, i + 1); break; } }
+        if (s >= list.length) s = list.length - 1;
+        const L = list.slice(0, s), R = list.slice(s), r = L.reduce((a, b) => a + b.w, 0) / tot;
+        if (rw >= rh) { rec(L, rx, ry, rw * r, rh); rec(R, rx + rw * r, ry, rw * (1 - r), rh); }
+        else { rec(L, rx, ry, rw, rh * r); rec(R, rx, ry + rh * r, rw, rh * (1 - r)); }
+      })(items, x, y, w, h);
+      return out;
+    }
+
+    // multi-tone weathered gold palette, indexed by fee-rate percentile inside the block
+    const PALETTE = [0x8a6420, 0xa87c2a, 0xc49a38, 0xd8b04a, 0xe8c662, 0xf2d684].map(c => new THREE.Color(c));
+    function paletteAt(t) {
+      const f = Math.min(0.9999, Math.max(0, t)) * (PALETTE.length - 1), i = Math.floor(f);
+      return PALETTE[i].clone().lerp(PALETTE[i + 1], f - i);
+    }
+
+    const FACES = [
+      [0, 0, 0], [0, Math.PI, 0], [-Math.PI / 2, 0, 0], [Math.PI / 2, 0, 0], [0, Math.PI / 2, 0], [0, -Math.PI / 2, 0]
+    ].map(r => {
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...r));
+      const n = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+      return { q, n };
+    });
+
+    // ================== BLOCK BUILD ==================
+    const blockGroups = [];
+    const pickables = [];
+    const hotMaterials = [];
+    const labelsContainer = $('labels-container');
+
+    const SPACING = 17, FAR_Z = -90;
+    let anchor = 767779;                    // block height that sits at world x = 0
+    const groupsByH = new Map();
+    const xOf = h => (h - anchor) * SPACING;
+    function buildBlock(bd, isCenter, startZ) {
+      const group = new THREE.Group();
+      const tz = isCenter ? 0 : -4;
+      group.position.set(xOf(bd.height), 0, startZ ?? tz);
+      group.userData = { bd, isCenter, h: bd.height, tz, ts: 1 };
+      if (startZ !== undefined) group.scale.setScalar(0.4);
+      const core = new THREE.Mesh(new THREE.BoxGeometry(CUBE * 0.955, CUBE * 0.955, CUBE * 0.955),
+        new THREE.MeshBasicMaterial({ color: bd.ok ? (isCenter ? 0x7a4a08 : 0x3a2406) : 0x1a1208 }));
+      group.add(core);
+
+      const txs = bd.transactions;
+      if (txs.length) {
+        // fee-rate percentile rank (coinbase gets top tone)
+        const rated = txs.filter(t => t.feeRate !== null).map(t => t.feeRate).sort((a, b) => a - b);
+        const pct = fr => { if (fr === null || !rated.length) return 0.5; let lo = 0, hi = rated.length; while (lo < hi) { const m = (lo + hi) >> 1; if (rated[m] < fr) lo = m + 1; else hi = m; } return lo / rated.length; };
+        const hotCut = rated.length ? rated[Math.floor(rated.length * 0.92)] : Infinity;
+
+        const perFace = FACES.map(() => []);
+        if (txs.length <= 12) FACES.forEach((_, i) => perFace[i] = txs.slice());
+        else txs.forEach((t, i) => perFace[i % 6].push(t));
+
+        const cells = [];
+        perFace.forEach((list, fIdx) => {
+          // compressed size scale: sqrt(vsize) -> dense mosaic, no single tx swallows a face
+          const items = list.map(t => ({ t, w: Math.pow(Math.max(60, t.vsize), 0.4) }));
+          mondrian(items, -CUBE / 2, -CUBE / 2, CUBE, CUBE).forEach(c => cells.push({ ...c, fIdx }));
+        });
+
+        const normal = [], hot = [];
+        cells.forEach(c => (c.it.t.isCoinbase || (c.it.t.feeRate !== null && c.it.t.feeRate >= hotCut) ? hot : normal).push(c));
+
+        const mk = (list, mat) => {
+          if (!list.length) return;
+          const im = new THREE.InstancedMesh(parcelGeo, mat, list.length);
+          im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          const m = new THREE.Matrix4(), p = new THREE.Vector3(), s = new THREE.Vector3();
+          const gap = txs.length <= 12 ? 0.16 : 0.07;
+          im.userData.parcels = list.map((c, i) => {
+            const t = c.it.t, face = FACES[c.fIdx];
+            const tone = t.isCoinbase ? 0.97 : pct(t.feeRate);
+            const depth = 0.3 + tone * 0.95;                 // depth relief from fee rate
+            const w = Math.max(0.06, c.w - gap), h = Math.max(0.06, c.h - gap);
+            p.set(c.x + c.w / 2, c.y + c.h / 2, CUBE / 2 + depth / 2 - 0.25).applyQuaternion(face.q);
+            s.set(w, h, depth);
+            m.compose(p, face.q, s); im.setMatrixAt(i, m);
+            const jitter = 0.9 + (parseInt(t.txid.slice(0, 2), 16) / 255) * 0.22;   // tiny per-tx variation (from txid)
+            const col = paletteAt(tone).multiplyScalar(jitter * (isCenter ? 1 : 0.5));
+            im.setColorAt(i, col);
+            return { t, pos: p.clone(), q: face.q.clone(), n: face.n.clone(), scale: s.clone(), color: col, bd };
+          });
+          im.instanceColor.needsUpdate = true;
+          group.add(im); pickables.push(im);
+        };
+        mk(normal, makeMetal());
+        if (hot.length) {
+          const hm = makeMetal(0xff6a00, isCenter ? 0.35 : 0.08);
+          hm.userData.base = isCenter ? 0.14 : 0.04;
+          hotMaterials.push(hm); mk(hot, hm);
+        }
+      }
+
+      const lab = document.createElement('div');
+      lab.className = 'block-label';
+      lab.innerHTML = bd.ok ? `${bd.height}.bitmap<span class="sub">${bd.tx_count.toLocaleString('en-US')} TXs · showing ${txs.length}</span>`
+                            : `${bd.height}.bitmap<span class="sub">${NA}</span>`;
+      labelsContainer.appendChild(lab);
+      group.userData.labelEl = lab;
+      if (isMicro) { group.visible = false; lab.style.display = 'none'; }
+      scene.add(group); blockGroups.push(group); groupsByH.set(bd.height, group);
+      return group;
+    }
+    function disposeGroup(g) {
+      scene.remove(g); g.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && o.geometry !== parcelGeo) o.geometry.dispose(); });
+      g.userData.labelEl && g.userData.labelEl.remove();
+      const k = blockGroups.indexOf(g); if (k >= 0) blockGroups.splice(k, 1);
+      if (groupsByH.get(g.userData.h) === g) groupsByH.delete(g.userData.h);
+      pickables.length = 0; hotMaterials.length = 0;
+      blockGroups.forEach(b => b.traverse(o => { if (o.isInstancedMesh && o.userData.parcels) { pickables.push(o); if (o.material.userData.base !== undefined) hotMaterials.push(o.material); } }));
+    }
+
+    // ================== HOLOGRAM (real inscriptions only) ==================
+    function cardTexture(lines, mono) {
+      const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+      g.fillStyle = 'rgba(10,6,2,0.92)'; g.fillRect(0, 0, 512, 512);
+      g.strokeStyle = '#ffd27d'; g.lineWidth = 6; g.strokeRect(4, 4, 504, 504);
+      g.fillStyle = '#ffe9b8'; g.font = (mono ? '22px monospace' : '26px sans-serif'); g.textBaseline = 'top';
+      let y = 24;
+      for (const raw of lines) {
+        let line = '';
+        for (const ch of raw) { if (g.measureText(line + ch).width > 470) { g.fillText(line, 22, y); y += 30; line = ''; if (y > 470) return finish(); } line += ch; }
+        g.fillText(line, 22, y); y += 30; if (y > 470) break;
+      }
+      function finish() { return new THREE.CanvasTexture(c); }
+      return finish();
+    }
+    let drawer = null, holo = null, beam = null, selected = null;
+    function clearSelection() {
+      if (!selected) return;
+      const { im, i, parcel } = selected;
+      const m = new THREE.Matrix4().compose(parcel.pos, parcel.q, parcel.scale);
+      im.setMatrixAt(i, m); im.instanceMatrix.needsUpdate = true;
+      [drawer, holo, beam].forEach(o => { if (o) { o.parent.remove(o); o.geometry.dispose(); } });
+      drawer = holo = beam = null; selected = null;
+      $('insp-insc').style.display = 'none';
+    }
+    function select(im, i) {
+      clearSelection();
+      const parcel = im.userData.parcels[i];
+      if (window.__snd) __snd.tap(parcel.t);
+      im.setMatrixAt(i, new THREE.Matrix4().makeScale(0, 0, 0)); im.instanceMatrix.needsUpdate = true;
+      const group = im.parent;
+      const mat = makeMetal(0xff8a1a, 0.9); mat.color.copy(parcel.color).multiplyScalar(1.3);
+      drawer = new THREE.Mesh(parcelGeo, mat);
+      drawer.position.copy(parcel.pos); drawer.quaternion.copy(parcel.q); drawer.scale.copy(parcel.scale);
+      drawer.userData = { slide: 0, target: 1.6 + parcel.scale.z, n: parcel.n, base: parcel.pos.clone() };
+      group.add(drawer);
+      const t = parcel.t, ins = t.inscription;
+      const insEl = $('insp-insc');
+      if (ins) {
+        // hologram ONLY for a real inscription envelope found in the witness
+        const size = 3.2;
+        const hm = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, depthTest: false, toneMapped: false });
+        hm.userData.holo = true;
+        holo = new THREE.Mesh(new THREE.PlaneGeometry(size, size), hm); holo.renderOrder = 999;
+        holo.userData = { anchor: parcel.pos.clone().add(parcel.n.clone().multiplyScalar(5)).add(new THREE.Vector3(0, 2.2, 0)) };
+        holo.position.copy(holo.userData.anchor); group.add(holo);
+        const bg = new THREE.BufferGeometry().setFromPoints([parcel.pos.clone(), holo.userData.anchor.clone()]);
+        beam = new THREE.Line(bg, new THREE.LineBasicMaterial({ color: 0xffc46a, transparent: true, opacity: 0.6 }));
+        group.add(beam);
+        const link = `<a href="https://ordinals.com/inscription/${ins.id}" target="_blank">view on ordinals.com ↗</a>`;
+        const kind = inscKind(ins), myHolo = holo; window.__holoState = 'pending';
+        const fallback = (why) => { if (holo !== myHolo) return; holo.material.map = cardTexture([inscLabel(ins), '', why]); holo.material.needsUpdate = true; window.__holoState = 'card'; };
+        if (kind === 'image') {
+          const ct = ins.contentType.split(';')[0].trim();
+          const url = URL.createObjectURL(new Blob([ins.body], { type: ct }));
+          const img = new Image();
+          img.onload = () => {
+            if (holo !== myHolo) return;
+            const w = img.naturalWidth || 512, h = img.naturalHeight || 512, sc = 512 / Math.max(w, h);
+            const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * sc)); c.height = Math.max(1, Math.round(h * sc));
+            const g = c.getContext('2d'); g.imageSmoothingEnabled = Math.max(w, h) > 64; g.drawImage(img, 0, 0, c.width, c.height);
+            const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = Math.max(w, h) <= 64 ? THREE.NearestFilter : THREE.LinearFilter;
+            holo.scale.set(c.width / 512, c.height / 512, 1);
+            holo.material.map = tex; holo.material.needsUpdate = true; window.__holoState = 'image';
+          };
+          img.onerror = () => fallback('Image could not be decoded by this browser.');
+          img.src = url;
+          insEl.innerHTML = `${inscLabel(ins)} – decoded from the witness: ${link}<img src="${url}" alt="inscription">`;
+        } else if (kind === 'text') {
+          let txt = new TextDecoder('utf-8').decode(ins.body);
+          const short = txt.length > 400 ? txt.slice(0, 400) + '…' : txt;
+          holo.material.map = cardTexture(short.split('\n').slice(0, 14), true); window.__holoState = 'text';
+          const esc = short.slice(0, 160).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+          insEl.innerHTML = `${inscLabel(ins)} – decoded from the witness: ${link}<br><span style="font-family:monospace;white-space:pre-wrap;word-break:break-all">${esc}</span>`;
+        } else {
+          const why = ins.encoding ? `Body is compressed (${ins.encoding}); not displayed here.` : ins.malformed ? 'Envelope incomplete or non-standard; content not displayed.' : 'This content type is not displayed here.';
+          fallback(why);
+          insEl.innerHTML = `${inscLabel(ins)} – ${why} ${link}`;
+        }
+        insEl.style.display = 'block';
+      } else {
+        insEl.innerHTML = 'No inscription in this transaction’s witness – no hologram.';
+        insEl.style.display = 'block';
+      }
+      selected = { im, i, parcel };
+      updateInspector(t, parcel.bd);
+    }
+
+    // ================== UI ==================
+    function txType(t) {
+      if (t.isCoinbase) return 'Coinbase (block reward)';
+      if (t.inscription) return inscLabel(t.inscription);
+      return t.hasWitness ? 'SegWit / Taproot transaction' : 'Legacy transaction';
+    }
+    function updateInspector(t, bd) {
+      setText('insp-id', `${t.txIndex}.${bd.height}.bitmap`);
+      setText('insp-type', `${txType(t)} · ${t.vinCount} input${t.vinCount === 1 ? '' : 's'} / ${t.voutCount} output${t.voutCount === 1 ? '' : 's'}`);
+      setText('insp-val', `${fmtBtc(t.outSats)} BTC (${t.outSats.toLocaleString('en-US')} sats)`);
+      setText('insp-vsize', `${t.vsize.toLocaleString('en-US')} vB`);
+      setText('insp-fee', t.isCoinbase ? '— (coinbase)' : (t.fee === null ? NA : `${t.fee.toLocaleString('en-US')} sats`));
+      setText('insp-feerate', t.isCoinbase ? '— (coinbase)' : (t.feeRate === null ? NA : `${t.feeRate.toFixed(1)} sat/vB`));
+      $('insp-txid').innerHTML = `<a href="https://mempool.space/tx/${t.txid}" target="_blank" style="color:var(--gold-bright)">TXID: ${t.txid}</a>`;
+      setText('insp-note', `Showing the first ${bd.transactions.length} of ${bd.tx_count.toLocaleString('en-US')} transactions in this block`);
+    }
+    function updateMainUI(bd) {
+      setText('ui-block-title', `BLOCK #${bd.height.toLocaleString('en-US')}`);
+      setText('ui-bitmap-name', `${bd.height}.bitmap`); setText('tel-addr', `${bd.height}.bitmap`);
+      if (!bd.ok) {
+        ['ui-tx-count', 'ui-size', 'ui-fees', 'ui-date', 'tel-merkle', 'tel-diff', 'tel-medfee', 'insp-type', 'insp-val', 'insp-vsize', 'insp-fee', 'insp-feerate', 'insp-note'].forEach(id => setText(id, NA));
+        setText('insp-id', '—'); setText('insp-txid', `TXID: ${NA}`); return;
+      }
+      setText('ui-tx-count', bd.tx_count.toLocaleString('en-US'));
+      setText('ui-size', `${(bd.size / 1048576).toFixed(2)} MB`);
+      setText('ui-fees', bd.fees);
+      setText('ui-date', new Date(bd.timestamp * 1000).toISOString().replace('T', ' ').slice(0, 16) + ' UTC');
+      setText('tel-merkle', `${bd.merkle_root.slice(0, 6)}...${bd.merkle_root.slice(-4)}`);
+      setText('tel-diff', bd.difficulty > 1e9 ? `${(bd.difficulty / 1e12).toFixed(2)} T` : Math.round(bd.difficulty).toLocaleString('en-US'));
+      setText('tel-medfee', bd.medianFee);
+      if (bd.transactions.length) updateInspector(bd.transactions[0], bd);
+    }
+    function status(text, loading) { $('status-dot').className = loading ? 'dot loading' : 'dot'; setText('status-text', text); }
+
+    // ================== LOAD ==================
+    let currentCenter = 767779, loadSeq = 0, introDone = false;
+    const fetchSide = x => x < 0 ? Promise.resolve({ ok: false, height: x, transactions: [] }) : fetchBlock(x, NEIGHBOUR_TXS);
+    const fetchMain = x => x < 0 ? Promise.resolve({ ok: false, height: x, transactions: [] }) : fetchBlock(x, CENTER_TXS);
+    function setCenterUI(h) {
+      $('input-block').value = h;
+      document.querySelectorAll('#bottom-center .nav-btn').forEach(b => b.classList.toggle('active', b.textContent.includes(h.toLocaleString('en-US'))));
+      if (location.hash !== '#' + h) history.replaceState(null, '', '#' + h);
+    }
+    function centerDone(my, bd) {
+      if (my !== loadSeq) return;
+      updateMainUI(bd); if (window.__snd) __snd.block(bd);   // drone crossfades (old bed fades 2.5 s, new one rises 4 s)
+      status(bd.ok ? `REAL ON-CHAIN DATA (#${bd.height}) · ${bd.transactions.length} TX` : `DATA UNAVAILABLE (#${bd.height})`, false);
+      window.__flyState = 'ready';
+    }
+    // promote a block to the center (full 600-tx build) / demote to neighbour, reusing data already in memory
+    function placeAs(bd, isCenter) {
+      const old = groupsByH.get(bd.height);
+      if (old && old.userData.isCenter === isCenter && (isCenter ? old.userData.bd.transactions.length >= bd.transactions.length : true)) return old;
+      const pos = old ? old.position.clone() : null, sc = old ? old.scale.x : 1;
+      if (old) disposeGroup(old);
+      const g = buildBlock(isCenter ? bd : { ...bd, transactions: bd.transactions.slice(0, NEIGHBOUR_TXS) }, isCenter);
+      if (pos) { g.position.z = pos.z; g.scale.setScalar(sc); }
+      return g;
+    }
+    window.loadBlockSequence = async function (h, opts = {}) {
+      h = parseInt(h, 10); if (isNaN(h) || h < 0) return;
+      const from = currentCenter, d = h - from;
+      const first = !groupsByH.size;
+      if (!first && d === 0 && !opts.force) return;
+      if (isMicro) exitMicro(true);
+      clearSelection();
+      const my = ++loadSeq;
+      currentCenter = h; setCenterUI(h);
+      status(`LOADING REAL TRANSACTIONS OF BLOCK #${h}…`, true); window.__flyState = 'loading';
+      if (!first && Math.abs(d) === 1) {
+        // ---- GLIDE along the chain ----
+        const dir = Math.sign(d), dx = d * SPACING;
+        glide = { t0: performance.now(), dur: 1800, fp: camera.position.clone(), ft: controls.target.clone(), tp: camera.position.clone().add(new THREE.Vector3(dx, 0, 0)), tt: controls.target.clone().add(new THREE.Vector3(dx, 0, 0)) };
+        camAnim = null;
+        // far block recedes & fades into the distance; everything else re-targets
+        for (const g of [...blockGroups]) {
+          const off = g.userData.h - h;
+          if (Math.abs(off) > 1) { g.userData.tz = FAR_Z; g.userData.ts = 0.4; g.userData.dying = performance.now() + 1900; }
+          else g.userData.tz = off === 0 ? 0 : -4;
+        }
+        const oldC = groupsByH.get(from); if (oldC) placeAs(oldC.userData.bd, false);
+        // new center: reuse its neighbour mesh during the glide, upgrade when the 600-tx data is in
+        fetchMain(h).then(bd => { if (my !== loadSeq) return; placeAs(bd, true).userData.tz = 0; centerDone(my, bd); });
+        const nh = h + dir;
+        if (!groupsByH.has(nh)) fetchSide(nh).then(bd => {
+          if (Math.abs(nh - currentCenter) > 1 || groupsByH.has(nh)) return;
+          const g = buildBlock(bd, false, FAR_Z); g.userData.tz = -4; g.userData.ts = 1;   // emerges from the distance
+        });
+        return;
+      }
+      // ---- WARP (first load or distant jump) ----
+      const res = await Promise.all([fetchSide(h - 1), fetchMain(h), fetchSide(h + 1)]);
+      if (my !== loadSeq) return;
+      clearSelection();
+      [...blockGroups].forEach(disposeGroup);
+      anchor = h;
+      res.forEach((bd, i) => buildBlock(bd, i === 1));
+      $('loader').style.opacity = 0;
+      if (!introDone) { if (!intro) startIntro(); }
+      else {
+        const dir = Math.sign(d) || 1;
+        glide = { t0: performance.now(), dur: 1300, warp: true, fp: new THREE.Vector3(-dir * 160, 14, 90), ft: new THREE.Vector3(-dir * 60, 0, 0), tp: new THREE.Vector3(0, 5, 44), tt: new THREE.Vector3(0, 0, 0) };
+        camAnim = null;
+      }
+      centerDone(my, res[1]);
+    };
+
+    // ================== CAMERA ==================
+    let intro = null, camAnim = null, glide = null;
+    function startIntro() { intro = { t0: performance.now(), from: camera.position.clone(), to: new THREE.Vector3(0, 5, 44), dur: 5200 }; }
+    function flyTo(pos, target) { camAnim = { pos: pos.clone(), target: target.clone() }; }
+    const ease = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+
+    // ================== MICRO VIEW (visualisation) ==================
+    let isMicro = false, micro = null;
+    function enterMicro(t) {
+      if (!t) return;
+      clearSelection();
+      isMicro = true;
+      setText('tel-mode', 'TX ANATOMY (VISUALIZATION)');
+      $('btn-micro-zoom').textContent = '← Back to Block Gallery';
+      $('micro-note').style.display = 'block';
+      setText('micro-note', `Visualization, not real satoshis · ${t.txIndex}.${currentCenter}.bitmap · inputs: ${t.vinCount} · outputs: ${t.voutCount} · ${t.vsize} vB · core = tx size`); $('micro-note').insertAdjacentHTML('beforeend', '<i class="info" data-tip="An artistic view of this transaction, not real satoshis. The central lattice is sized by the real vsize; each cluster around it is one real input or output (output clusters scale with their real BTC value).">i</i>');
+      blockGroups.forEach(g => { g.visible = false; g.userData.labelEl.style.display = 'none'; });
+      micro = new THREE.Group();
+      const pts = [], cols = [];
+      const rnd = (() => { let s = parseInt(t.txid.slice(0, 8), 16) || 1; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+      // core: cube lattice sized by real vsize
+      const coreN = Math.min(1600, Math.max(120, Math.round(t.vsize / 2)));
+      const side = Math.ceil(Math.cbrt(coreN));
+      for (let i = 0; i < coreN; i++) {
+        const x = i % side, y = Math.floor(i / side) % side, z = Math.floor(i / side / side);
+        pts.push(new THREE.Vector3((x - side / 2) * 0.42, (y - side / 2) * 0.42, (z - side / 2) * 0.42));
+        cols.push(paletteAt(t.hasWitness ? 0.75 + rnd() * 0.25 : 0.45 + rnd() * 0.3));
+      }
+      // inputs: one cluster per real input (left)
+      const nIn = Math.min(t.vinCount, 24);
+      for (let k = 0; k < nIn; k++) {
+        const c = new THREE.Vector3(-9 - rnd() * 2, (k - (nIn - 1) / 2) * 1.3, (rnd() - 0.5) * 3);
+        for (let j = 0; j < 18; j++) { pts.push(c.clone().add(new THREE.Vector3((rnd() - 0.5) * 0.9, (rnd() - 0.5) * 0.9, (rnd() - 0.5) * 0.9))); cols.push(paletteAt(0.2 + rnd() * 0.2)); }
+      }
+      // outputs: one cluster per real output (right), cluster size ~ log10(sats)
+      const outs = t.vouts.slice(0, 24);
+      outs.forEach((v, k) => {
+        const c = new THREE.Vector3(9 + rnd() * 2, (k - (outs.length - 1) / 2) * 1.5, (rnd() - 0.5) * 3);
+        const n = Math.max(4, Math.round(Math.log10(v + 1) * 8));
+        for (let j = 0; j < n; j++) { pts.push(c.clone().add(new THREE.Vector3((rnd() - 0.5) * 1.1, (rnd() - 0.5) * 1.1, (rnd() - 0.5) * 1.1))); cols.push(paletteAt(0.85 + rnd() * 0.15)); }
+      });
+      const vg = new THREE.BoxGeometry(0.3, 0.3, 0.3);
+      const im = new THREE.InstancedMesh(vg, makeMetal(0x552200, 0.25), pts.length);
+      pts.forEach((p, i) => { im.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p.x, p.y, p.z)); im.setColorAt(i, cols[i]); });
+      im.userData.base = pts; im.userData.phase = pts.map(() => rnd() * 6.28);
+      micro.add(im); micro.userData.im = im;
+      if (t.inscription) {
+        const cage = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(side * 0.5, side * 0.5, side * 0.5)), new THREE.LineBasicMaterial({ color: 0xfff0c0, transparent: true, opacity: 0.8 }));
+        micro.add(cage);
+      }
+      scene.add(micro);
+      micro.position.x = xOf(currentCenter); flyTo(new THREE.Vector3(xOf(currentCenter), 2, 22), new THREE.Vector3(xOf(currentCenter), 0, 0));
+    }
+    function exitMicro(noFly) {
+      isMicro = false;
+      setText('tel-mode', 'DISTRICT GALLERY');
+      $('btn-micro-zoom').textContent = 'Transaction Anatomy (visualization)';
+      $('micro-note').style.display = 'none';
+      if (micro) { scene.remove(micro); micro = null; }
+      blockGroups.forEach(g => { g.visible = true; g.userData.labelEl.style.display = 'block'; });
+      if (!noFly) flyTo(new THREE.Vector3(xOf(currentCenter), 5, 44), new THREE.Vector3(xOf(currentCenter), 0, 0));
+    }
+
+    // ================== INPUT ==================
+    const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+    let down = null;
+    // tap vs drag: <=12px movement (touch) and <350 ms; multi-touch (pinch) cancels the tap
+    const touches = new Set();
+    addEventListener('pointerdown', e => { touches.add(e.pointerId); if (e.isPrimary && touches.size === 1) down = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId }; else down = null; camAnim = null; if (glide && !e.target.closest('.panel')) glide = null; });
+    addEventListener('pointercancel', e => { touches.delete(e.pointerId); down = null; });
+    addEventListener('pointerup', e => {
+      touches.delete(e.pointerId);
+      const d = down; if (!d || e.pointerId !== d.id) return; down = null;
+      if (e.target.closest('.panel') || isMicro || intro) return;
+      const touch = e.pointerType !== 'mouse';
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > (touch ? 12 : 6)) return;
+      if (touch && performance.now() - d.t > 350) return;
+      const pick = (x, y) => { ndc.set(x / innerWidth * 2 - 1, -(y / innerHeight) * 2 + 1); ray.setFromCamera(ndc, camera); return ray.intersectObjects(pickables, false)[0]; };
+      let hit = pick(e.clientX, e.clientY);
+      if (!hit && touch) {   // enlarged hit area: probe a ring of points around the finger (~18 px)
+        const r = 18; for (let k = 0; k < 8 && !hit; k++) { const a = k * Math.PI / 4; hit = pick(e.clientX + Math.cos(a) * r, e.clientY + Math.sin(a) * r); }
+        for (let k = 0; k < 8 && !hit; k++) { const a = k * Math.PI / 4 + Math.PI / 8; hit = pick(e.clientX + Math.cos(a) * 9, e.clientY + Math.sin(a) * 9); }
+      }
+      if (!hit) return;
+      if (selected && selected.im === hit.object && selected.i === hit.instanceId) { clearSelection(); return; }
+      select(hit.object, hit.instanceId);
+    });
+
+    $('btn-go').onclick = () => { const v = parseInt($('input-block').value.replace(/\D/g, ''), 10); if (!isNaN(v)) loadBlockSequence(v); };
+    $('input-block').onkeydown = e => { if (e.key === 'Enter') $('btn-go').click(); };
+    $('btn-prev').onclick = () => { if (currentCenter > 0) loadBlockSequence(currentCenter - 1); };
+    $('btn-next').onclick = () => loadBlockSequence(currentCenter + 1);
+    $('btn-reset-cam').onclick = () => { if (isMicro) exitMicro(); flyTo(new THREE.Vector3(xOf(currentCenter), 5, 44), new THREE.Vector3(xOf(currentCenter), 0, 0)); };
+    // keyboard arrows, swipe, deep link, copy link
+    addEventListener('keydown', e => {
+      if (e.target.closest && e.target.closest('input,textarea')) return;
+      if (e.key === 'ArrowRight') { e.preventDefault(); $('btn-next').click(); }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); $('btn-prev').click(); }
+    });
+    let sw = null;
+    addEventListener('pointerdown', e => { if (e.pointerType === 'touch' && e.isPrimary && !e.target.closest('.panel')) sw = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+    addEventListener('pointerup', e => {
+      if (!sw || !e.isPrimary) return; const dx = e.clientX - sw.x, dy = e.clientY - sw.y, dt = performance.now() - sw.t; sw = null;
+      if (dt < 450 && Math.abs(dx) > 90 && Math.abs(dy) < Math.abs(dx) * 0.5 && !isMicro) (dx < 0 ? $('btn-next') : $('btn-prev')).click();
+    });
+    const hashH = () => { const v = parseInt(location.hash.replace(/\D/g, ''), 10); return isNaN(v) ? null : v; };
+    addEventListener('hashchange', () => { const v = hashH(); if (v !== null && v !== currentCenter) loadBlockSequence(v); });
+    $('btn-copy').onclick = async () => {
+      const url = location.href.split('#')[0] + '#' + currentCenter, b = $('btn-copy');
+      try { await navigator.clipboard.writeText(url); b.textContent = 'Copied ✓'; }
+      catch (err) { prompt('Copy this link:', url); }
+      setTimeout(() => b.textContent = '🔗 Copy link', 1600);
+    };
+    $('btn-micro-zoom').onclick = () => {
+      if (isMicro) return exitMicro();
+      const c = blockGroups.find(g => g.userData.isCenter);
+      const t = selected ? selected.parcel.t : (c && c.userData.bd.transactions[0]);
+      if (t) enterMicro(t);
+    };
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+    });
+
+    // ================== LOOP ==================
+    const clock = new THREE.Clock();
+    let frames = 0, fpsT = performance.now();
+    window.__fps = 0;
+    const tmpM = new THREE.Matrix4(), tmpV = new THREE.Vector3();
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+      const nowMs = performance.now();
+      [...blockGroups].forEach(g => {
+        const u = g.userData, i = u.h - currentCenter;
+        if (u.dying && nowMs > u.dying) { disposeGroup(g); return; }
+        g.position.z += (u.tz - g.position.z) * 0.045;
+        const sc = g.scale.x + (u.ts - g.scale.x) * 0.05; g.scale.setScalar(sc);
+        g.position.y = Math.sin(t * 0.5 + u.h * 1.7) * 0.3;
+        g.rotation.y = Math.sin(t * 0.17 + u.h) * 0.1 + (u.isCenter ? 0 : Math.max(-1, Math.min(1, i)) * 0.12);
+        const el = g.userData.labelEl;
+        if (el) {
+          tmpV.copy(g.position).add(new THREE.Vector3(0, 7.4, 0)).project(camera);
+          el.style.left = `${(tmpV.x * 0.5 + 0.5) * innerWidth}px`; el.style.top = `${(-tmpV.y * 0.5 + 0.5) * innerHeight}px`;
+          el.style.opacity = tmpV.z < 1 && !intro && !(glide && glide.warp) ? String(Math.max(0, Math.min(1, (g.position.z - FAR_Z) / (-4 - FAR_Z)))) : '0';
+        }
+      });
+      // subtle glow pulse on high-fee parcels
+      hotMaterials.forEach((m, i) => { m.emissiveIntensity = m.userData.base * (0.75 + 0.45 * Math.sin(t * 1.6 + i)); });
+      if (drawer) {
+        const d = drawer.userData; d.slide += (d.target - d.slide) * 0.1;
+        drawer.position.copy(d.base).addScaledVector(d.n, d.slide);
+      }
+      if (holo) {
+        holo.material.opacity += (0.92 - holo.material.opacity) * 0.06;
+        holo.position.copy(holo.userData.anchor); holo.position.y += Math.sin(t * 1.4) * 0.15;
+        holo.lookAt(camera.position);
+      }
+      if (micro) {
+        const im = micro.userData.im, b = im.userData.base, ph = im.userData.phase;
+        for (let i = 0; i < b.length; i++) {
+          const p = b[i], f = ph[i];
+          tmpM.makeTranslation(p.x + Math.sin(t * 0.7 + f) * 0.08, p.y + Math.cos(t * 0.6 + f * 1.3) * 0.08, p.z + Math.sin(t * 0.5 + f * 0.7) * 0.08);
+          im.setMatrixAt(i, tmpM);
+        }
+        im.instanceMatrix.needsUpdate = true;
+        micro.rotation.y = t * 0.12;
+      }
+      starSystem.rotation.y = t * 0.008;
+      if (intro) {
+        const k = Math.min(1, (performance.now() - intro.t0) / intro.dur), e = ease(k);
+        camera.position.lerpVectors(intro.from, intro.to, e);
+        camera.position.x += Math.sin(e * Math.PI) * 18;
+        controls.target.set(0, 0, 0);
+        camera.lookAt(0, 0, 0);
+        if (k >= 1) { intro = null; introDone = true; controls.enabled = true; }
+      } else if (glide) {
+        const k = Math.min(1, (nowMs - glide.t0) / glide.dur), e = ease(k);
+        camera.position.lerpVectors(glide.fp, glide.tp, e); controls.target.lerpVectors(glide.ft, glide.tt, e);
+        if (glide.warp) { camera.fov = 42 + Math.sin(k * Math.PI) * 38; camera.updateProjectionMatrix(); }
+        if (k >= 1) { if (glide.warp) { camera.fov = 42; camera.updateProjectionMatrix(); } glide = null; }
+      } else if (camAnim) {
+        camera.position.lerp(camAnim.pos, 0.07); controls.target.lerp(camAnim.target, 0.07);
+        if (camera.position.distanceTo(camAnim.pos) < 0.05) camAnim = null;
+      }
+      if (!intro) controls.update();
+      composer.render();
+      frames++;
+      const now = performance.now();
+      if (now - fpsT > 1000) { window.__fps = Math.round(frames * 1000 / (now - fpsT)); $('fps').textContent = `${window.__fps} fps`; frames = 0; fpsT = now; }
+    }
+    window.__test = { selectHot: () => { let best = null; for (const im of pickables) { if (!im.parent.userData.isCenter) continue; im.userData.parcels.forEach((p, i) => { if (p.n.z > 0.9 && !p.t.isCoinbase && p.t.feeRate !== null && p.scale.x > 0.6 && (!best || p.t.feeRate > best.p.t.feeRate)) best = { im, i, p }; }); } if (!best) return null; select(best.im, best.i); return best.p.t; },
+      select: () => { const c = pickables.find(p => p.parent.userData.isCenter && p.material.userData.base); const im = c || pickables[0]; select(im, 0); return im.userData.parcels[0].t; },
+                      selectInscription: () => { for (const im of pickables) { if (!im.parent.userData.isCenter) continue; const i = im.userData.parcels.findIndex(p => p.t.inscription && (p.t.inscription.contentType || '').startsWith('image/')); if (i >= 0) { select(im, i); return im.userData.parcels[i].t; } } return null; },
+                      stats: () => { const c = blockGroups.find(g => g.userData.isCenter); const tx = c ? c.userData.bd.transactions : []; return { shown: tx.length, inscriptions: tx.filter(x => x.inscription).length, images: tx.filter(x => x.inscription && (x.inscription.contentType || '').startsWith('image/')).length }; } };
+    { const v = hashH(); loadBlockSequence(v !== null ? v : 767779); }
+    animate();
+      // ================== SOUND (Web Audio, procedural, from real data) ==================
+    const SND = (() => {
+      // Android-safe audio: ONE persistent drone graph (retuned with setTargetAtTime), voice-limited taps,
+      // latencyHint 'playback' (bigger buffer = no crackle while the GPU is busy), short reverb, no audio work on pointermove.
+      let ctx = null, master = null, verb = null, dry = null, delayIn = null, drone = null, on = false, playing = null, curBd = null, lastBdKey = null;
+      const PENTA = [0, 2, 4, 7, 9];
+      const noteHz = (step) => 41.2 * Math.pow(2, (Math.floor(step / 5) * 12 + PENTA[((step % 5) + 5) % 5]) / 12);
+      const feeStep = (fr) => fr === null ? 7 : Math.max(0, Math.min(10, Math.round(Math.log2(1 + fr) * 1.4)));
+      const ramp = (p, v, tc = 0.25) => { const n = ctx.currentTime; p.cancelScheduledValues(n); p.setTargetAtTime(v, n, tc); };
+      function impulse(sec) {
+        const sr = ctx.sampleRate, n = Math.floor(sr * sec), b = ctx.createBuffer(2, n, sr);
+        for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.2); }
+        return b;
+      }
+      function init() {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        try { ctx = new AC({ latencyHint: 'playback' }); } catch (e) { ctx = new AC(); }
+        const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -18; comp.ratio.value = 3; comp.knee.value = 12; comp.attack.value = 0.02; comp.release.value = 0.3;
+        const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -4; lim.ratio.value = 20; lim.knee.value = 0; lim.attack.value = 0.003; lim.release.value = 0.25;
+        master = ctx.createGain(); master.gain.value = 0;
+        master.connect(comp); comp.connect(lim); lim.connect(ctx.destination);
+        verb = ctx.createConvolver(); verb.buffer = impulse(3.2);
+        const wet = ctx.createGain(); wet.gain.value = 0.6; dry = ctx.createGain(); dry.gain.value = 0.5;
+        const vlp = ctx.createBiquadFilter(); vlp.type = 'lowpass'; vlp.frequency.value = 900;
+        verb.connect(vlp); vlp.connect(wet); wet.connect(master); dry.connect(master);
+        const dl = ctx.createDelay(2), fb = ctx.createGain(), lp = ctx.createBiquadFilter();
+        dl.delayTime.value = 0.62; fb.gain.value = 0.3; lp.type = 'lowpass'; lp.frequency.value = 600;
+        dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(verb);
+        delayIn = dl;
+        buildDrone();
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && on && ctx.state !== 'running') ctx.resume(); });
+        ctx.onstatechange = () => { if (on && ctx.state === 'suspended' && !document.hidden) ctx.resume().catch(() => {}); };
+      }
+      // Persistent drone: sub + 4 voice pairs, created once, never re-created.
+      function buildDrone() {
+        const g = ctx.createGain(); g.gain.value = 0;
+        const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 300; f.Q.value = 0.4;
+        f.connect(g); g.connect(dry); g.connect(verb);
+        const sub = ctx.createOscillator(); sub.type = 'sine'; sub.frequency.value = 41.2;
+        const sg = ctx.createGain(); sg.gain.value = 0.4; sub.connect(sg); sg.connect(g); sub.start();
+        const voices = [], iv = [0, 7, 12, 0];
+        for (let i = 0; i < 4; i++) for (const det of [-6, 6]) {
+          const o = ctx.createOscillator(); o.type = i < 2 ? 'sine' : 'triangle';
+          o.frequency.value = 41.2 * Math.pow(2, iv[i] / 12); o.detune.value = det + (Math.random() * 4 - 2);
+          const vg = ctx.createGain(); vg.gain.value = 0;
+          const lfo = ctx.createOscillator(), lg = ctx.createGain(); lfo.frequency.value = 0.03 + Math.random() * 0.07; lg.gain.value = 0;
+          lfo.connect(lg); lg.connect(vg.gain); o.connect(vg); vg.connect(f); o.start(); lfo.start();
+          voices.push({ o, vg, lg, i, ratio: Math.pow(2, iv[i] / 12) });
+        }
+        drone = { g, f, sub, voices };
+      }
+      function tuneDrone(bd) {
+        if (!drone || !bd || !bd.ok) return;
+        const txc = bd.tx_count || 1, med = parseFloat(bd.medianFee);
+        const nv = Math.max(2, Math.min(4, Math.round(Math.log10(txc) * 1.1)));
+        const bright = isFinite(med) ? 180 + Math.min(1, Math.log2(1 + med) / 7) * 520 : 300;
+        const root = 41.2 * Math.pow(2, PENTA[bd.height % 5] / 12);
+        ramp(drone.sub.frequency, root, 0.8);
+        ramp(drone.f.frequency, bright, 1.0);
+        drone.voices.forEach(v => {
+          ramp(v.o.frequency, root * v.ratio, 0.8);
+          const act = v.i < nv;
+          ramp(v.vg.gain, act ? 0.16 / nv : 0, 0.9);
+          ramp(v.lg.gain, act ? 0.1 / nv : 0, 0.9);
+        });
+      }
+      function droneLevel(x, tc = 1.2) { if (drone) ramp(drone.g.gain, x, tc); }
+      // voice-limited bass taps
+      const active = []; let lastTap = 0;
+      function bell(t, vel = 1) {
+        if (!on || !t || !ctx || ctx.state !== 'running') return;
+        const now = performance.now(); if (now - lastTap < 60) return; lastTap = now;   // debounce double events
+        while (active.length >= 4) { const v = active.shift(); v.kill(); }
+        const n = ctx.currentTime + 0.01;
+        const hz = noteHz(feeStep(t.feeRate) + 1);
+        const dur = 0.9 + Math.min(3.5, Math.log10(Math.max(60, t.vsize || 250)) * 0.8);
+        const out = ctx.createGain(); out.gain.setValueAtTime(0, n);
+        out.gain.linearRampToValueAtTime(0.42 * vel, n + 0.03); out.gain.setTargetAtTime(0, n + 0.06, dur / 5);
+        const blp = ctx.createBiquadFilter(); blp.type = 'lowpass'; blp.frequency.value = 650; blp.Q.value = 0.5;
+        out.connect(blp); blp.connect(dry); blp.connect(verb); blp.connect(delayIn);
+        const oscs = [];
+        [[1, 1], [2, 0.45], [3, 0.18], [4, 0.08]].forEach(([r, a]) => {
+          const o = ctx.createOscillator(); o.type = r === 1 ? 'triangle' : 'sine'; o.frequency.value = hz * r;
+          const og = ctx.createGain(); og.gain.setValueAtTime(a, n); og.gain.setTargetAtTime(0, n + 0.04, dur / r / 5);
+          o.connect(og); og.connect(out); o.start(n); o.stop(n + dur + 0.2); oscs.push(o, og);
+        });
+        let done = false;
+        const cleanup = () => { if (done) return; done = true; const k = active.indexOf(voice); if (k >= 0) active.splice(k, 1); [...oscs, out, blp].forEach(x => { try { x.disconnect(); } catch (e) {} }); };
+        const voice = { kill: () => { if (done) return; const m = ctx.currentTime; out.gain.cancelScheduledValues(m); out.gain.setTargetAtTime(0, m, 0.03); oscs.forEach(x => { if (x.stop) try { x.stop(m + 0.2); } catch (e) {} }); setTimeout(cleanup, 300); } };
+        oscs[0].onended = cleanup;
+        active.push(voice);
+      }
+      function flash(im, i) {
+        const c = im.userData.parcels[i].color; im.setColorAt(i, c.clone().multiplyScalar(2.2)); im.instanceColor.needsUpdate = true;
+        setTimeout(() => { im.setColorAt(i, c); im.instanceColor.needsUpdate = true; }, 900);
+      }
+      function stopPlay() { if (playing) { clearTimeout(playing); playing = null; } $('btn-play').classList.remove('active'); }
+      function play() {
+        if (playing) return stopPlay();
+        if (!on) { if (!wanted) toggle(); else apply(); }
+        const hot = pickables.find(p => p.parent.userData.isCenter && p.material.userData.base);
+        if (!hot) return; const list = hot.userData.parcels.map((p, i) => ({ p, i })).sort((a, b) => (a.p.t.feeRate ?? 1e9) - (b.p.t.feeRate ?? 1e9));
+        let k = 0; $('btn-play').classList.add('active');
+        const step = () => { if (k >= list.length) return stopPlay(); const { p, i } = list[k++]; bell(p.t, 0.7); flash(hot, i); playing = setTimeout(step, 1100 + Math.random() * 500); };
+        step();
+      }
+      let wanted = true, started = false, vol = 0.8, volTimer = null;
+      // slider: perceptual curve + smoothed; at most one param change per 50 ms
+      function setVol(v) {
+        vol = Math.max(0, Math.min(1, v));
+        if (volTimer) return;
+        volTimer = setTimeout(() => { volTimer = null; if (ctx && on) ramp(master.gain, vol, 0.12); }, 50);
+      }
+      function apply() {
+        if (!ctx) init();
+        if (ctx.state !== 'running') ctx.resume().catch(() => {});
+        on = wanted;
+        ramp(master.gain, on ? vol : 0, on ? 0.6 : 0.35);
+        if (on) { tuneDrone(curBd); droneLevel(curBd && curBd.ok ? 0.36 : 0, 1.3); }
+        else { stopPlay(); droneLevel(0, 0.35); }
+      }
+      function label() { $('btn-sound').textContent = wanted ? '♪ Sound: on' : '♪ Sound: off'; $('btn-sound').classList.toggle('active', wanted); }
+      function hideHint() { const h = $('sound-hint'); if (h) h.style.opacity = 0; }
+      function toggle() { wanted = !wanted; started = true; hideHint(); label(); apply(); }
+      function firstGesture(e) {
+        ['pointerdown', 'touchend', 'keydown'].forEach(ev => window.removeEventListener(ev, firstGesture, true));
+        if (started) return; started = true; hideHint();
+        if (e.target && e.target.closest && e.target.closest('#btn-sound')) return;
+        if (wanted) apply();
+      }
+      ['pointerdown', 'touchend', 'keydown'].forEach(ev => window.addEventListener(ev, firstGesture, true));
+      label();
+      function block(bd) {
+        const key = bd && bd.height; curBd = bd; stopPlay();
+        if (key === lastBdKey) return; lastBdKey = key;       // ignore repeated calls for same block
+        if (on) { tuneDrone(bd); droneLevel(bd && bd.ok ? 0.36 : 0, 1.3); }
+      }
+      return { toggle, play, tap: bell, block, setVol, state: () => ({ vol, master: master && master.gain.value, on, wanted, ctx: ctx && ctx.state, base: ctx && ctx.baseLatency, voices: active.length, drone: !!drone }) };
+    })();
+    window.__snd = SND;
+    $('btn-sound').onclick = SND.toggle; $('vol').oninput = e => SND.setVol(parseFloat(e.target.value)); $('btn-play').onclick = SND.play;
+
+    // ================== INFO TOOLTIPS ==================
+    (() => {
+      const TIPS = {
+        'Transactions:': 'Total number of transactions confirmed in this block.',
+        'Size:': 'Raw size of the block in megabytes.',
+        'Total Fees:': 'Sum of all transaction fees in this block, paid to the miner (excludes the block subsidy).',
+        'Mined:': 'Time the block was mined (block timestamp, UTC).',
+        'ADDRESS:': 'Bitmap district address: block height + .bitmap.',
+        'MERKLE ROOT:': 'A single hash summarizing every transaction in the block; changing any transaction would change it.',
+        'DIFFICULTY:': 'How hard it was to find this block (T = trillion). Adjusted every 2,016 blocks.',
+        'MEDIAN FEE:': 'Median fee rate of the transactions in this block (sat/vB), from mempool.space.',
+        'VIEW MODE:': 'Current view: block gallery or transaction anatomy (visualization).',
+        'PARCEL ID:': 'Transaction index within the block + block height + .bitmap.',
+        'TYPE:': 'Transaction type (coinbase, legacy, SegWit/Taproot) and its real number of inputs and outputs. If the witness contains a real Ordinals inscription envelope, it shows Inscription (content type, size in bytes); its content is decoded straight from the witness bytes and shown in the hologram – only real inscriptions get a hologram.',
+        'VALUE:': 'Total value of all outputs of this transaction.',
+        'VIRTUAL SIZE:': 'Space the transaction takes in the block (vbytes). It sets the parcel size.',
+        'FEE:': 'Fee paid to the miner (inputs minus outputs).',
+        'FEE RATE:': 'Fee divided by virtual size (sat/vB). It sets the parcel color, height, glow and sound pitch.'
+      };
+      document.querySelectorAll('.meta-row > span:first-child').forEach(sp => {
+        const t = TIPS[sp.textContent.trim()]; if (t) sp.insertAdjacentHTML('beforeend', `<i class="info" data-tip="${t}">i</i>`);
+      });
+      const tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip);
+      let openEl = null;
+      function show(el) {
+        openEl && openEl.classList.remove('open'); openEl = el; el.classList.add('open');
+        tip.textContent = el.dataset.tip; tip.classList.add('show');
+        const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+        let x = Math.min(innerWidth - w - 8, Math.max(8, r.left + r.width / 2 - w / 2));
+        let y = r.top - h - 8; if (y < 8) y = r.bottom + 8;
+        tip.style.left = x + 'px'; tip.style.top = y + 'px';
+      }
+      function hide() { tip.classList.remove('show'); openEl && openEl.classList.remove('open'); openEl = null; }
+      document.addEventListener('pointerover', e => { const el = e.target.closest && e.target.closest('i.info'); if (el && e.pointerType === 'mouse') show(el); });
+      document.addEventListener('pointerout', e => { const el = e.target.closest && e.target.closest('i.info'); if (el && e.pointerType === 'mouse' && openEl === el) hide(); });
+      document.addEventListener('pointerdown', e => {
+        const el = e.target.closest && e.target.closest('i.info');
+        if (el && e.pointerType !== 'mouse') { e.preventDefault(); openEl === el ? hide() : show(el); }
+        else if (!el) hide();
+      }, true);
+      window.__tips = { show, hide, count: () => document.querySelectorAll('i.info').length };
+    })();
+</script>
+</body>
+</html>
