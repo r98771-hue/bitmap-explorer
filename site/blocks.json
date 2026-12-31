@@ -1,1 +1,1 @@
-{"format": "u32 timestamp,u32 tx_count,u32 size,f32 medianFee; 16B/record LE, index=height", "recordBytes": 16, "firstHeight": 0, "lastHeight": 982309, "missing": 0, "source": "mempool.space /api/v1/blocks", "updated": "2026-12-30T12:58:54.255984Z"}
+{"format": "u32 timestamp,u32 tx_count,u32 size,f32 medianFee; 16B/record LE, index=height", "recordBytes": 16, "firstHeight": 0, "lastHeight": 982462, "missing": 0, "source": "mempool.space /api/v1/blocks", "updated": "2026-12-31T13:18:36.472787Z"}
